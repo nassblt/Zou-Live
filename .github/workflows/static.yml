@@ -1,0 +1,37 @@
+name: Horaires ZOU!
+
+# Télécharge les horaires officiels et les contours des communes, puis écrit data/*.json.
+on:
+  schedule:
+    - cron: '20 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zou-data
+  cancel-in-progress: false
+
+jobs:
+  horaires:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/build-static.mjs
+      - name: Publier les données
+        run: |
+          git config user.name "zou-live-bot"
+          git config user.email "zou-live-bot@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Aucun changement"
+          else
+            git commit -m "Horaires mis à jour"
+            git pull --rebase
+            git push
+          fi

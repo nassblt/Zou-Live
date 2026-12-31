@@ -1,0 +1,37 @@
+name: Temps réel ZOU!
+
+# Télécharge les retards, positions et alertes toutes les 5 minutes et écrit data/rt.json.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zou-data
+  cancel-in-progress: false
+
+jobs:
+  temps-reel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/build-realtime.mjs
+      - name: Publier le temps réel
+        run: |
+          git config user.name "zou-live-bot"
+          git config user.email "zou-live-bot@users.noreply.github.com"
+          git add data/rt.json
+          if git diff --cached --quiet; then
+            echo "Aucun changement"
+          else
+            git commit -m "Temps réel mis à jour"
+            git pull --rebase
+            git push
+          fi
