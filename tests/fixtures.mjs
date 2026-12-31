@@ -38,4 +38,6 @@ export const fInt = (f, n) => n < 0 ? [...key(f, 0), ...vbNeg(n)] : fVar(f, n);
 export const fMsg = (f, a) => [...key(f, 2), ...vb(a.length), ...a];
 export const fF32 = (f, x) => { const b = Buffer.alloc(4); b.writeFloatLE(x, 0); return [...key(f, 5), ...b]; };
 function vbNeg(n) { let big = BigInt.asUintN(64, BigInt(n)); const o = []; do { let b = Number(big & 0x7fn); big >>= 7n; if (big > 0n) b |= 0x80; o.push(b); } while (big > 0n); return o; }
-export const feed = entities => Buffer.from(entities.flat());
+// En-tête GTFS-RT obligatoire (version 2.0, timestamp) suivi des entités.
+const HEADER = fMsg(1, [...fMsg(1, [...Buffer.from('2.0')]), ...fVar(2, 0), ...fVar(3, 1767225600)]);
+export const feed = entities => Buffer.from([...HEADER, ...entities.flat()]);

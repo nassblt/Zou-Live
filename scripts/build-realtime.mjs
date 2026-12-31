@@ -4,7 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SOURCES } from './sources.mjs';
-import { decodeMsg, FEED } from './lib/pb.mjs';
+import GtfsRealtime from 'gtfs-realtime-bindings';
+const { FeedMessage } = GtfsRealtime.transit_realtime;
+const decodeFeed = buf => FeedMessage.toObject(FeedMessage.decode(buf), { longs: Number, enums: Number, defaults: false });
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.env.ZOU_OUT_DIR || path.join(ROOT, 'data');
@@ -30,7 +32,7 @@ for (const [si, s] of active.entries()) {
   for (const [kind, url, suffix] of feeds) {
     if (!url) continue;
     try {
-      const msg = decodeMsg(new Uint8Array(await download(url, `${s.id}-${suffix}.pb`)), FEED);
+      const msg = decodeFeed(await download(url, `${s.id}-${suffix}.pb`));
       const ents = msg.entity || [];
       if (kind === 'trips') {
         for (const e of ents) {

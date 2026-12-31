@@ -10,6 +10,7 @@
     "test": "node --test tests/pipeline.test.mjs"
   },
   "dependencies": {
+    "gtfs-realtime-bindings": "^1.1.1",
     "jszip": "3.10.1"
   },
   "engines": {
