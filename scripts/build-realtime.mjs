@@ -10,11 +10,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.env.ZOU_OUT_DIR || path.join(ROOT, 'data');
 const LOCAL = process.env.ZOU_LOCAL_DIR || null;
 
+let lastInfo = '';
 async function download(url, localName) {
   if (LOCAL) return fs.readFile(path.join(LOCAL, localName));
   const r = await fetch(url, { headers: { 'User-Agent': 'zou-live (+https://github.com)' }, cache: 'no-store' });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return Buffer.from(await r.arrayBuffer());
+  const buf = Buffer.from(await r.arrayBuffer());
+  lastInfo = `HTTP ${r.status}, ${r.headers.get('content-type')}, ${r.headers.get('content-encoding')}, ${buf.length} o, début ${buf.subarray(0, 16).toString('hex')} / ${JSON.stringify(buf.subarray(0, 40).toString('latin1'))}`;
+  return buf;
 }
 
 const active = SOURCES.filter(s => s.enabled);
@@ -67,7 +70,7 @@ for (const [si, s] of active.entries()) {
       }
       out.status.push(`${s.id} ${kind} : ok (${ents.length} entités)`);
     } catch (e) {
-      out.status.push(`${s.id} ${kind} : ERREUR ${e.message}`);
+      out.status.push(`${s.id} ${kind} : ERREUR ${e.message} [${lastInfo}]`);
       console.error(`[${s.id} ${kind}] ${e.message}`);
     }
   }
