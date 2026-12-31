@@ -30,21 +30,17 @@ function initMap() {
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   state.map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([43.75, 5.9], 9);
   L.control.zoom({ position: 'bottomright' }).addTo(state.map);
-  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark' : 'light'}_all/{z}/{x}/{y}{r}.png`, {
+  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, {
     maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap, © CARTO · Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder'
   }).addTo(state.map);
   state.routeLayer = L.featureGroup().addTo(state.map);
   state.busLayer = L.layerGroup().addTo(state.map);
   state.stopLayer = L.layerGroup();
   state.communeLayer = L.geoJSON(state.geo, {
-    style: () => ({ color: '#1f6feb', weight: 1, fillColor: '#1f6feb', fillOpacity: 0.05 }),
+    // Zone cliquable invisible : pas de contour, pas de remplissage, pas de survol
+    style: () => ({ stroke: false, fillColor: '#000', fillOpacity: 0, interactive: true }),
     onEachFeature: (f, layer) => {
-      layer.bindTooltip(f.properties.nom, { sticky: true });
-      layer.on({
-        mouseover: () => { if (state.communeHi !== layer) layer.setStyle({ fillOpacity: 0.18 }); },
-        mouseout: () => { if (state.communeHi !== layer) state.communeLayer.resetStyle(layer); },
-        click: () => openCommune(f.properties.i, layer)
-      });
+      layer.on({ click: () => openCommune(f.properties.i, layer) });
     }
   }).addTo(state.map);
   state.map.fitBounds(state.communeLayer.getBounds(), { padding: [20, 20] });
@@ -119,7 +115,7 @@ function drawRoute(ri) {
 function setHi(layer) {
   if (state.communeHi && state.communeHi !== layer) state.communeLayer.resetStyle(state.communeHi);
   state.communeHi = layer;
-  if (layer) layer.setStyle({ fillOpacity: 0.28, weight: 2 });
+  if (layer) layer.setStyle({ fillOpacity: 0.07 });
 }
 function openCommune(c, layer) {
   setHi(layer);
