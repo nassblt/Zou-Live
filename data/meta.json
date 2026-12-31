@@ -1,0 +1,13 @@
+{
+  "built": "2026-12-31T23:19:29.235Z",
+  "report": [
+    "ZOU! Proximité : 135 lignes, 6381 arrêts, 3687 courses (0 ignorées)",
+    "ZOU! Express, TER et Intermétropole : 59 lignes, 1316 arrêts, 8873 courses (0 ignorées)"
+  ],
+  "counts": {
+    "routes": 194,
+    "stops": 7697,
+    "trips": 12560,
+    "communes": 613
+  }
+}
