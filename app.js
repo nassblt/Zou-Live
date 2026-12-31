@@ -30,8 +30,12 @@ function initMap() {
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   state.map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([43.75, 5.9], 9);
   L.control.zoom({ position: 'bottomright' }).addTo(state.map);
-  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, {
-    maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap, © CARTO · Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder'
+  // Vue satellite (Esri) avec les noms de lieux par-dessus
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar · Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder'
+  }).addTo(state.map);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, pane: 'overlayPane'
   }).addTo(state.map);
   state.routeLayer = L.featureGroup().addTo(state.map);
   state.busLayer = L.layerGroup().addTo(state.map);
@@ -43,9 +47,28 @@ function initMap() {
       layer.on({ click: () => openCommune(f.properties.i, layer) });
     }
   }).addTo(state.map);
+  state.overviewLayer = L.layerGroup().addTo(state.map);
+  buildOverview();
   state.map.fitBounds(state.communeLayer.getBounds(), { padding: [20, 20] });
   state.map.on('zoomend', syncStops);
   buildStops();
+}
+// Toutes les lignes ZOU! visibles en permanence (tracé coloré avec liseré blanc)
+function buildOverview() {
+  const m = state.m;
+  state.overviewLayer.clearLayers();
+  const seen = new Set();
+  m.routes.forEach((route, ri) => {
+    for (const t of (m.routeTrips[ri] || [])) {
+      if (t.shapeIdx < 0 || seen.has(ri + ':' + t.shapeIdx)) continue;
+      seen.add(ri + ':' + t.shapeIdx);
+      const pts = m.shapes[t.shapeIdx];
+      L.polyline(pts, { color: '#ffffff', weight: 5, opacity: 0.6, interactive: false }).addTo(state.overviewLayer);
+      L.polyline(pts, { color: '#' + route.color, weight: 3, opacity: 0.95 })
+        .on('click', e => { L.DomEvent.stopPropagation(e); drawRoute(ri); })
+        .addTo(state.overviewLayer);
+    }
+  });
 }
 function buildStops() {
   state.stopLayer.clearLayers();
