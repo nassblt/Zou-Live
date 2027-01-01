@@ -2,7 +2,7 @@
 import JSZip from 'jszip';
 
 export const CALENDAR = 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nSV1,1,1,1,1,1,1,1,20250101,20271231\n';
-export const STOPS = 'stop_id,stop_name,stop_lat,stop_lon\nS1,Aix Gare,43.5,5.4\nS2,Mid,43.52,5.42\nS3,Pertuis Centre,43.55,5.45\n';
+export const STOPS = 'stop_id,stop_name,stop_lat,stop_lon\nS1,Aix Centre,43.5,5.4\nS2,Mid,43.52,5.42\nS3,Pertuis Centre,43.55,5.45\n';
 export const SHAPES = 'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nsh1,43.5,5.4,1\nsh1,43.51,5.41,2\nsh1,43.52,5.42,3\nsh1,43.55,5.45,4\n';
 
 export async function makeZip(files) {

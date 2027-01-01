@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.1
+- Trains : plus aucune trace dans le logiciel (source ferroviaire désactivée retirée, libellés et tests nettoyés).
+- Dessin du bus refait à partir de la structure de la photo de référence (climatisations du toit, vitres, bande diagonale, bande basse, roues), sans aucun logo, blason, plaque ni texte. Utilisé pour l'icône, le chargement et la fiche bus.
+
 ## 2.7.0
 - Temps réel toutes les 10 minutes (minutes hors pics, que GitHub ignore moins), au lieu de toutes les 5 minutes.
 - Horaires mis à jour deux fois par jour (02 h 20 et 14 h 20 UTC, soit 03 h 20 et 15 h 20 à Paris en hiver).

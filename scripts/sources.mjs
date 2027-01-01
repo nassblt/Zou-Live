@@ -12,20 +12,13 @@ export const SOURCES = [
     vehicleUrl: 'https://mybusfinder.fr/gtfsrt/zou-prox/vehicle_positions.pb'
   },
   {
-    // Ce GTFS couvre Express bus, ZOU! TER et Intermétropole.
+    // Ce GTFS mélange bus et trains : seules les lignes de bus sont gardées (voir scripts/lib/gtfs.mjs).
     id: 'express',
-    name: 'ZOU! Express, TER et Intermétropole',
+    name: 'ZOU! Express (bus)',
     enabled: true,
     staticUrl: 'https://www.datasud.fr/fr/dataset/datasets/3743/resource/5153/download/',
     tripUrl: 'https://proxy-data.zou.maregionsud.fr/GTFS-RT/GTFS-RT_trips_ZOU_express.pb',
     alertUrl: 'https://proxy-data.zou.maregionsud.fr/GTFS-RT/GTFS-RT_SA_ZOU_express.pb'
-  },
-  {
-    // Désactivé : le GTFS Express inclut déjà les trains ZOU! TER ; l'activer ferait apparaître les trains deux fois.
-    id: 'trains',
-    name: 'Trains ZOU! (fichier ferroviaire séparé)',
-    enabled: false,
-    staticUrl: 'https://proxy-data.zou.maregionsud.fr/GTFS/GTFS_SIBR_zou_ferre_datasud.zip'
   }
 ];
 

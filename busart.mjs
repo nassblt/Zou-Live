@@ -110,11 +110,18 @@ function sideContent(body, door) {
     if (door) s += `<rect x="66" y="20" width="8" height="13" rx="1" fill="${LIVERY.glass}"/>`;
     s += wheel(34) + wheel(88);
   } else {
+    // Autocar : structure de la photo de référence, sans aucun logo ni texte
     s += sideBody(4, 116, 6, 36);
-    s += winRow(10, 94, 7, 10, 11);
+    // deux groupes de climatisation sur le toit
+    s += `<rect x="26" y="2.5" width="20" height="4.5" rx="2" fill="${LIVERY.skirt}" stroke="${LIVERY.edge}" stroke-width="0.5"/>`
+      + `<rect x="60" y="2.5" width="20" height="4.5" rx="2" fill="${LIVERY.skirt}" stroke="${LIVERY.edge}" stroke-width="0.5"/>`;
+    // bande bleue diagonale vers l'avant, en haut, et bande arrière basse
+    s += `<path d="M84 7 L92 7 L106 12 L98 12 Z" fill="${LIVERY.band}"/>`;
+    s += `<path d="M4 25 L15 19 L15 24 L4 30 Z" fill="${LIVERY.band}"/>`;
+    s += winRow(8, 96, 7, 11, 11);
     s += `<rect x="100" y="9" width="11" height="15" rx="1.5" fill="${LIVERY.glass}"/>`;
     if (door) s += `<rect x="96" y="20" width="8" height="14" rx="1" fill="${LIVERY.glass}"/>`;
-    s += wheel(24) + wheel(96);
+    s += wheel(33) + wheel(94);
   }
   return s;
 }
