@@ -1,0 +1,76 @@
+// Itinéraires : correspondance, attente, étapes intermédiaires, temps réel, absence de solution.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createModel, midnightEpoch, hhmm } from '../core.mjs';
+import { planJourney, planOptions } from '../planner.mjs';
+
+const DAY = '20270105';                       // un mardi
+const at = (h, mi) => midnightEpoch(DAY) + (h * 60 + mi) * 60e3;
+const cal = [0, 'S', [1, 1, 1, 1, 1, 1, 1], '20260101', '20271231', [], []];
+const stop = (id, name, lat, lon) => [0, id, name, lat, lon, -1];
+// Trajet T1 : A 08:00 → B 08:10 → C 08:20 ; T2 : B 08:15 → D 08:30 ; T3 : A 08:05 → D 09:30 (direct, lent)
+function network() {
+  return {
+    sources: [{ name: 'test' }],
+    routes: [[0, 'R1', '1', 'Ligne 1', '00AA00', 'FFFFFF', 3], [0, 'R2', '2', 'Ligne 2', 'AA0000', 'FFFFFF', 3], [0, 'R3', '3', 'Ligne 3', '0000AA', 'FFFFFF', 3]],
+    stops: [stop('A', 'A', 43.0, 6.0), stop('B', 'B', 43.05, 6.05), stop('C', 'C', 43.1, 6.1), stop('D', 'D', 43.15, 6.15)],
+    services: [cal],
+    shapes: [],
+    trips: [
+      [0, 'T1', 0, 0, 'C', 0, -1, [0, 1, 2], [1, 2, 3], [28800, 29400, 30000], [28800, 29400, 30000]],
+      [0, 'T2', 1, 0, 'D', 0, -1, [1, 3], [1, 2], [29700, 30600], [29700, 30600]],
+      [0, 'T3', 2, 0, 'D', 0, -1, [0, 3], [1, 2], [28700, 34200], [28700, 34200]],
+      [0, 'T4', 1, 0, 'D', 0, -1, [2, 3], [1, 2], [30300, 31200], [30300, 31200]]
+    ],
+    communesGeo: { features: [] }
+  };
+}
+const model = () => { const net = network(); return createModel(net, { features: [] }); };
+const place = (m, si) => ({ name: m.stops[si].name, stops: [si] });
+
+test('correspondance B : le trajet rapide est choisi, attente mesurée', () => {
+  const m = model();
+  const r = planJourney(m, at(7, 50), [place(m, 0), place(m, 3)]);
+  assert.ok(r, 'un itinéraire doit exister');
+  assert.equal(r.buses, 2, 'deux bus : T1 puis T2');
+  assert.equal(hhmm(r.arriveMs), '08:30');
+  assert.equal(r.legs[0].kind, 'bus');
+  assert.equal(m.routes[r.legs[0].route.i ?? 0].short, '1');
+  assert.equal(r.legs[1].kind, 'bus');
+  assert.equal(hhmm(r.legs[1].dep), '08:15');
+  assert.equal(Math.round(r.legs[1].wait), 300, 'attente de 5 min avant la correspondance');
+});
+
+test('étape obligatoire en C : le trajet passe par C', () => {
+  const m = model();
+  const r = planJourney(m, at(7, 50), [place(m, 0), place(m, 2), place(m, 3)]);
+  assert.ok(r);
+  const stops = r.legs.filter(l => l.kind === 'bus').map(l => l.to);
+  assert.ok(stops.includes(2), 'C doit être une étape du trajet');
+  assert.equal(hhmm(r.arriveMs), '08:40', 'A→C à 08:20, puis C→D (T4) à 08:25 arrive à 08:40');
+});
+
+test('après le dernier bus du soir, le trajet part le lendemain matin', () => {
+  const m = model();
+  const r = planJourney(m, at(23, 0), [place(m, 0), place(m, 3)]);
+  assert.ok(r);
+  assert.equal(hhmm(r.departMs), '08:00');
+  assert.ok(r.departMs > at(23, 0), 'départ le jour suivant');
+});
+
+test('courses annulées par le temps réel : elles sont ignorées', () => {
+  const m = model();
+  m.rt.trips.set('0|T1', { date: null, cancel: true, delay: 0, bySeq: new Map(), byStop: new Map() });
+  const opts = planOptions(m, at(7, 50), [place(m, 0), place(m, 3)], 3);
+  assert.ok(opts.length >= 1);
+  assert.ok(opts.every(o => !o.trips.has(0)), 'T1 annulée ne doit pas apparaître');
+});
+
+test('retard réel : la correspondance manquée est remplacée', () => {
+  const m = model();
+  // T1 arrive à B avec 10 min de retard : T2 (08:15) est manquée, T3 direct devient la meilleure option
+  m.rt.trips.set('0|T1', { date: null, cancel: false, delay: 600, bySeq: new Map(), byStop: new Map() });
+  const r = planJourney(m, at(7, 50), [place(m, 0), place(m, 3)]);
+  assert.ok(r);
+  assert.equal(hhmm(r.arriveMs), '09:30', 'sans T2 possible, le direct T3 arrive à 09:30');
+});

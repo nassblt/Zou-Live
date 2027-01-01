@@ -22,6 +22,26 @@ html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,"Segoe UI",
 .dot.off{background:var(--late);animation:none}
 @keyframes pulse{0%{box-shadow:0 0 0 0 #3ecf8e88}70%{box-shadow:0 0 0 8px #3ecf8e00}100%{box-shadow:0 0 0 0 #3ecf8e00}}
 #legend{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:8px 11px;font-size:12px;color:var(--mut);max-width:260px}
+#tripBtn{border:0;background:var(--acc);color:#fff;font:inherit;font-weight:700;padding:6px 11px;border-radius:9px;cursor:pointer;white-space:nowrap}
+#trip{left:12px;top:calc(66px + env(safe-area-inset-top));width:330px;max-height:calc(100vh - 66px - 170px);overflow:auto;padding:12px 12px 10px;display:none}
+#top .brand{flex:none}#live{min-width:0;overflow:hidden}#liveTxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tripBtn{flex:none}
+#trip.show{display:block}
+#trip label{display:block;font-size:12px;color:var(--mut);margin-top:8px}
+#trip input,#trip select{width:100%;margin-top:3px;padding:7px 9px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit}
+#trip .tripHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+#trip .vrow{display:flex;gap:6px;align-items:center}
+#trip .vrow input{flex:1}
+#trip .x{border:0;background:var(--bg);color:var(--tx);border-radius:8px;width:30px;height:30px;cursor:pointer}
+#trip .row{display:flex;gap:6px;margin-top:8px}
+#trip .row select{flex:1}
+#trip .row input{flex:1}
+#trip .linkbtn{border:0;background:none;color:var(--acc);padding:6px 0;cursor:pointer;font:inherit;font-size:12px}
+#trip .opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#trip .opt{border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:9px;padding:5px 8px;cursor:pointer;font:inherit;font-size:12px}
+#trip .opt.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+#trip .step{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+#trip .step .t{min-width:44px;font-variant-numeric:tabular-nums;color:var(--mut)}
+#trip .step .w{color:var(--acc);font-size:12px}
 #legend .k{display:flex;align-items:center;gap:6px;margin-top:4px}
 #banner{left:12px;right:12px;top:auto;bottom:70px;padding:9px 12px;font-size:13px;display:none;border-left:4px solid #ff9f1c;max-width:460px}
 #banner.show{display:block}
@@ -60,7 +80,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 @keyframes dash{to{background-position:-32px 0}}
 @keyframes drive{from{transform:translateX(-124px)}to{transform:translateX(min(300px,86vw))}}
 @media (prefers-reduced-motion:reduce){.road .lane,.road .bus{animation:none}.road .bus{left:calc(50% - 60px)}}
-@media (max-width:600px){#legend{display:none}#view{width:170px;top:calc(72px + env(safe-area-inset-top))}}
+@media (max-width:600px){#legend{display:none}#view{width:170px;top:calc(72px + env(safe-area-inset-top))}#trip{left:8px;right:8px;width:auto;top:calc(66px + env(safe-area-inset-top));max-height:calc(100vh - 66px - 240px)}}
 </style>
 </head>
 <body>
@@ -69,6 +89,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 <div id="top" class="float">
   <span class="brand">ZOU! Live</span>
   <span id="live" class="live"><span class="dot off" id="dot"></span><span id="liveTxt">Chargement…</span></span>
+  <button id="tripBtn" type="button">Itinéraire</button>
 </div>
 
 <div id="view" class="float">
@@ -84,6 +105,22 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <div class="k"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fff;border:1px solid #1f2937"></span> point blanc sur le toit : position GPS</div>
   <div class="k"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#16a34a;border:1px solid #fff"></span> pastille verte : véhicule électrique</div>
 </div>
+
+<div id="trip" class="float" role="dialog" aria-label="Itinéraire">
+  <div class="tripHead"><b>Itinéraire</b><button class="x" id="tripClose" type="button" aria-label="Fermer">✕</button></div>
+  <label>Départ<input id="fromIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
+  <div id="vias"></div>
+  <button id="addVia" class="linkbtn" type="button">+ Ajouter une étape</button>
+  <label>Arrivée<input id="toIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
+  <div class="row">
+    <select id="whenSel" aria-label="Heure de départ"><option value="now">Partir maintenant</option><option value="time">Partir à…</option></select>
+    <input id="whenT" type="time" aria-label="Heure de départ" hidden>
+  </div>
+  <button id="tripGo" class="pbtn" type="button">Chercher</button>
+  <div id="tripMsg" class="muted"></div>
+  <div id="tripRes"></div>
+</div>
+<datalist id="places"></datalist>
 
 <div id="banner" class="float"></div>
 

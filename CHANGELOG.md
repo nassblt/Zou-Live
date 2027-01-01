@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.0
+- Itinéraire : bouton « Itinéraire » en haut. Saisir un départ et une arrivée (arrêt ou commune, avec suggestions), ajouter jusqu'à 4 étapes (par exemple une ville à traverser), et choisir « Partir maintenant » ou une heure de départ (demain si l'heure est passée).
+- Calcul sur les horaires réels du jour, avec les retards et suppressions temps réel connus. Jusqu'à 3 options, chacune utilisant des bus différents.
+- Pour chaque option : liste des bus à prendre, arrêts de montée et descente, marches à pied entre arrêts proches, et temps d'attente à chaque correspondance.
+- Tracé de l'itinéraire affiché sur la carte (bus en couleur de ligne, marche en pointillés).
+- Mise en page mobile : le bouton Itinéraire reste visible, le panneau défile au-dessus de la bannière temps réel.
+
 ## 2.7.2
 - Tracés : seuls les tracés des lignes de bus sont conservés dans les données (les tracés ferroviaires, 873 formes, étaient encore présents dans le fichier sans être dessinés).
 

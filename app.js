@@ -2,7 +2,8 @@
 // communes cliquables, mode « suivre ce bus » depuis l'arrière, panneau d'information.
 import { fleetOf } from './fleet.mjs';
 import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
-import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm } from './core.mjs';
+import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf } from './core.mjs';
+import { planOptions } from './planner.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -145,6 +146,7 @@ function setupLayers() {
   map.addSource('route-hi', { type: 'geojson', data: EMPTY });
   map.addSource('route-stops', { type: 'geojson', data: EMPTY });
   map.addSource('buses', { type: 'geojson', data: EMPTY });
+  map.addSource('plan', { type: 'geojson', data: EMPTY });
   const round = { 'line-join': 'round', 'line-cap': 'round' };
 
   map.addLayer({ id: 'communes', type: 'fill', source: 'communes', paint: { 'fill-color': '#000000', 'fill-opacity': 0.01 } });
@@ -154,6 +156,9 @@ function setupLayers() {
   map.addLayer({ id: 'route-hi', type: 'line', source: 'route-hi', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
   map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
   map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
+  // Itinéraire choisi : bus en couleur de ligne, marche en pointillés
+  map.addLayer({ id: 'plan-bus', type: 'line', source: 'plan', filter: ['!=', ['get', 'w'], 1], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
+  map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'w'], 1], layout: round, paint: { 'line-color': '#1f2937', 'line-width': 3, 'line-dasharray': [1, 1.4] } });
   // Bus : sprite de dessus posé sur la chaussée (pitch « map »), tourné selon le cap
   // À faible zoom, chaque bus est un point de la couleur de sa ligne (visible sur la vue d'ensemble)
   map.addLayer({
@@ -421,6 +426,138 @@ function computeAndUpdate() {
 }
 
 $('panelClose').addEventListener('click', closePanel);
+
+// ---------- Itinéraires ----------
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+// Index de saisie : communes (toutes leurs gares) et noms d'arrêts (tous les arrêts portant ce nom)
+function placeIndex() {
+  if (state.placeIdx) return state.placeIdx;
+  const m = state.m, byName = new Map(), communes = new Map();
+  m.stops.forEach(s => {
+    const k = norm(s.name);
+    if (!byName.has(k)) byName.set(k, { name: s.name, stops: [] });
+    byName.get(k).stops.push(s.i);
+  });
+  m.communes.forEach((c, ci) => {
+    const stops = m.communeStops[ci] || [];
+    if (stops.length) communes.set(norm(c.nom), { name: c.nom, stops });
+  });
+  state.placeIdx = { byName, communes };
+  return state.placeIdx;
+}
+function resolvePlace(text) {
+  const k = norm(text);
+  if (!k) return null;
+  const idx = placeIndex();
+  if (idx.communes.has(k)) return idx.communes.get(k);
+  if (idx.byName.has(k)) return idx.byName.get(k);
+  return null;
+}
+function fillPlaces() {
+  const dl = $('places');
+  if (dl.childElementCount) return;
+  const idx = placeIndex();
+  const names = [...[...idx.communes.values()].map(c => c.name), ...[...idx.byName.values()].map(p => p.name)];
+  dl.innerHTML = [...new Set(names)].sort((a, b) => a.localeCompare(b, 'fr')).map(n => `<option value="${esc(n)}">`).join('');
+}
+function addVia(value = '') {
+  if (document.querySelectorAll('#vias .vrow').length >= 4) return;
+  const row = document.createElement('div');
+  row.className = 'vrow';
+  row.innerHTML = `<input list="places" placeholder="Étape (arrêt ou commune)" autocomplete="off" value="${esc(value)}"><button class="x" type="button" aria-label="Retirer l’étape">✕</button>`;
+  row.querySelector('button').addEventListener('click', () => row.remove());
+  $('vias').appendChild(row);
+}
+function startMsFromInput() {
+  if ($('whenSel').value !== 'time' || !$('whenT').value) return Date.now();
+  const [h, mi] = $('whenT').value.split(':').map(Number);
+  let t = midnightEpoch(ymdOf(Date.now())) + (h * 60 + mi) * 60e3;
+  // Heure déjà passée aujourd'hui : on cherche à partir de demain à cette heure
+  if (t < Date.now() - 60e3) t += 86400e3;
+  return t;
+}
+function runTrip() {
+  const msg = $('tripMsg');
+  const typed = [$('fromIn').value.trim(), ...[...$('vias').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean), $('toIn').value.trim()];
+  if (!typed[0] || !typed[typed.length - 1]) { msg.textContent = 'Indiquez un départ et une arrivée (nom d’arrêt ou de commune).'; return; }
+  const places = typed.map(resolvePlace);
+  const bad = places.findIndex(p => !p);
+  if (bad >= 0) { msg.textContent = `Lieu introuvable : « ${typed[bad]} ». Choisissez une suggestion de la liste.`; return; }
+  msg.textContent = 'Calcul…';
+  setTimeout(() => {
+    const opts = planOptions(state.m, startMsFromInput(), places, 3);
+    if (!opts.length) { msg.textContent = 'Aucun itinéraire dans les 12 prochaines heures.'; state.plans = null; clearPlan(); $('tripRes').innerHTML = ''; return; }
+    msg.textContent = '';
+    state.plans = opts; state.planSel = 0;
+    showPlan(0);
+  }, 20);
+}
+function planFeatures(p) {
+  const m = state.m, feats = [];
+  for (const l of p.legs) {
+    if (l.kind === 'bus') {
+      const t = m.trips[l.trip], i0 = t.st.indexOf(l.from), i1 = i0 >= 0 ? t.st.indexOf(l.to, i0) : -1;
+      const pts = i0 >= 0 && i1 >= i0 ? t.st.slice(i0, i1 + 1).map(si => [m.stops[si].lat, m.stops[si].lon]) : [[m.stops[l.from].lat, m.stops[l.from].lon], [m.stops[l.to].lat, m.stops[l.to].lon]];
+      feats.push(lineFeature(pts, { c: '#' + l.route.color }));
+    } else {
+      const a = m.stops[l.from], b = m.stops[l.to];
+      feats.push(lineFeature([[a.lat, a.lon], [b.lat, b.lon]], { c: '#1f2937', w: 1 }));
+    }
+  }
+  return feats;
+}
+function showPlan(i) {
+  state.planSel = i;
+  const feats = planFeatures(state.plans[i]);
+  state.map.getSource('plan').setData({ type: 'FeatureCollection', features: feats });
+  let w = 181, s = 91, e = -181, n = -91;
+  for (const f of feats) for (const [x, y] of f.geometry.coordinates) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
+  const narrow = matchMedia('(max-width:600px)').matches;
+  state.map.fitBounds([[w, s], [e, n]], { padding: { top: 60, bottom: 60, left: narrow ? 40 : 360, right: 40 }, maxZoom: 15, duration: 600 });
+  renderPlans();
+}
+function clearPlan() {
+  state.plans = null;
+  if (state.map && state.map.getSource('plan')) state.map.getSource('plan').setData(EMPTY);
+}
+function renderPlans() {
+  const m = state.m, list = state.plans || [], i = state.planSel || 0, p = list[i];
+  if (!p) return;
+  const mins = (a, b) => Math.max(1, Math.round((b - a) / 60000));
+  const opts = list.map((o, k) => `<button class="opt${k === i ? ' sel' : ''}" data-plan="${k}" type="button">${hhmm(o.departMs)} → ${hhmm(o.arriveMs)} · ${mins(o.departMs, o.arriveMs)} min · ${o.buses} bus</button>`).join('');
+  let steps = '';
+  for (const l of p.legs) {
+    if (l.wait >= 60) steps += `<div class="step"><span class="t"></span><span class="w">Attente ${Math.round(l.wait / 60)} min à ${esc(m.stops[l.from].name)}</span></div>`;
+    if (l.kind === 'bus') {
+      steps += `<div class="step"><span class="badge" style="background:#${esc(l.route.color)};color:#${esc(l.route.text)}">${esc(l.route.short)}</span><span class="t">${hhmm(l.dep)}</span><span>Monter à ${esc(m.stops[l.from].name)}, descendre à ${esc(m.stops[l.to].name)} à ${hhmm(l.arr)} (${l.stopCount} arrêt${l.stopCount > 1 ? 's' : ''})</span></div>`;
+    } else {
+      steps += `<div class="step"><span class="t">${hhmm(l.dep)}</span><span>Marche jusqu’à ${esc(m.stops[l.to].name)} (${mins(l.dep, l.arr)} min)</span></div>`;
+    }
+  }
+  steps += `<div class="step"><span class="t">${hhmm(p.arriveMs)}</span><span><b>Arrivée</b></span></div>`;
+  const note = list.length > 1 ? '<div class="muted" style="margin-top:8px">Autres options (bus différents) :</div>' : '';
+  $('tripRes').innerHTML = `<div class="muted" style="margin-top:10px">Départ ${hhmm(p.departMs)}, arrivée ${hhmm(p.arriveMs)}, ${mins(p.departMs, p.arriveMs)} min, ${p.buses} bus</div>${note}<div class="opts">${opts}</div>${steps}`;
+}
+function toggleTrip(force) {
+  const el = $('trip');
+  const show = force ?? !el.classList.contains('show');
+  el.classList.toggle('show', show);
+  if (show) {
+    fillPlaces();
+    if (!$('whenT').value) $('whenT').value = hhmm(Date.now());
+  } else clearPlan();
+}
+$('tripBtn').addEventListener('click', () => toggleTrip());
+$('tripClose').addEventListener('click', () => toggleTrip(false));
+$('addVia').addEventListener('click', () => addVia());
+$('whenSel').addEventListener('change', () => { $('whenT').hidden = $('whenSel').value !== 'time'; });
+$('tripGo').addEventListener('click', runTrip);
+$('trip').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') runTrip(); });
+$('tripRes').addEventListener('click', e => {
+  const b = e.target.closest('[data-plan]');
+  if (b) { showPlan(+b.dataset.plan); }
+});
 
 (async function boot() {
   try {
