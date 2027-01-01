@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ZOU! Live</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <script src="vendor/maplibre-gl.js"></script>
 <style>
@@ -53,8 +54,14 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 .early{color:var(--acc);font-weight:700}
 #loading{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg);color:var(--tx);text-align:center;padding:24px}
 #loading.hide{display:none}
-.spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc);animation:rot 1s linear infinite}
-@keyframes rot{to{transform:rotate(360deg)}}
+.road{position:relative;width:min(300px,86vw);height:64px;overflow:hidden;border-radius:12px;background:#1d2330}
+.road .asphalt{position:absolute;left:0;right:0;bottom:0;height:22px;background:#2b3240}
+.road .lane{position:absolute;left:0;right:0;bottom:10px;height:3px;background:repeating-linear-gradient(90deg,#f8fafc 0 16px,transparent 16px 32px);animation:dash .5s linear infinite}
+.road .bus{position:absolute;left:0;bottom:12px;width:120px;height:48px;animation:drive 3.2s linear infinite}
+.road .bus svg{display:block;width:100%;height:100%}
+@keyframes dash{to{background-position:-32px 0}}
+@keyframes drive{from{transform:translateX(-124px)}to{transform:translateX(min(300px,86vw))}}
+@media (prefers-reduced-motion:reduce){.road .lane,.road .bus{animation:none}.road .bus{left:calc(50% - 60px)}}
 @media (max-width:600px){#legend{display:none}#view{width:170px}}
 </style>
 </head>
@@ -86,7 +93,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <div id="panelBody"></div>
 </div>
 
-<div id="loading"><div class="spin" id="spin"></div><div id="loadTxt">Chargement des horaires ZOU!…</div></div>
+<div id="loading"><div class="road" id="spin" aria-hidden="true"><div class="asphalt"></div><div class="lane"></div><div class="bus"><svg viewBox="0 0 120 48" xmlns="http://www.w3.org/2000/svg"><ellipse cx="60" cy="44.6" rx="54" ry="2.4" fill="#000" opacity="0.28"/><g><rect x="4" y="6" width="112" height="30" rx="5" fill="#f4f6fa" stroke="#1f2937" stroke-width="0.7"/><rect x="5" y="7" width="110" height="2" rx="1" fill="#1d5fb8"/><rect x="5" y="25" width="110" height="5.5" rx="2" fill="#1d5fb8"/><rect x="5" y="31" width="110" height="4" rx="2" fill="#d5dce6"/><rect x="11.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="23.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="35.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="47.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="59.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="71.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="83.2" y="10" width="9.6" height="11" rx="1.2" fill="#1e3a5f"/><rect x="100" y="9" width="11" height="15" rx="1.5" fill="#1e3a5f"/><rect x="96" y="20" width="8" height="14" rx="1" fill="#1e3a5f"/><circle cx="24" cy="40" r="6.4" fill="#111827"/><circle cx="24" cy="40" r="2.7" fill="#9ca3af"/><circle cx="96" cy="40" r="6.4" fill="#111827"/><circle cx="96" cy="40" r="2.7" fill="#9ca3af"/></g></svg></div></div><div id="loadTxt">Chargement des horaires ZOU!…</div></div>
 
 <script type="module" src="app.js"></script>
 </body>

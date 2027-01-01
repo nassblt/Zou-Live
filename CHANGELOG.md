@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.0
+- Icône du site (favicon) : bus de profil dessiné dans les couleurs de la livrée.
+- Écran de chargement : un bus de profil roule sur une route droite, vers la droite (sens de la porte avant), pendant le chargement des horaires. Animation désactivée si le système demande moins de mouvement.
+
 ## 2.4.0
 - Carte 3D : inclinaison et rotation réglables (panneau « Vue » et molette), bouton « Nord et vue à plat ».
 - Bouton « Suivre ce bus depuis l'arrière » dans la fiche d'un bus : la caméra suit le bus et tourne avec son cap.
