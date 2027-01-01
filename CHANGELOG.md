@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.2
+- Documentation : section trains mise à jour (trains exclus du réseau).
+- Mobile : titre « ZOU! Live » sur une seule ligne.
+
 ## 2.6.1
 - Temps réel : la publication des données échouait (`git pull --rebase` bloqué par des modifications non commitées du runner). Corrigé avec `--autostash` dans les deux workflows. Cause de l'absence de bus en direct depuis la nuit.
 - Le site signale maintenant un temps réel ancien (plus de 15 min) au lieu d'afficher une heure figée sans avertir.

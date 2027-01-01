@@ -30,7 +30,7 @@ et le retard annoncé. Une position GPS remplace l'estimation quand un flux en f
 - **Fraîcheur.** GitHub Actions ne descend pas sous 5 minutes. Le temps réel est donc mis à jour toutes les 5 à 15 minutes ; entre deux mises à jour, les bus restent estimés.
 - **Positions GPS.** Seule la ligne ZOU! Proximité a un flux GPS, et il est communautaire (My Bus Finder), pas publié par la Région.
 - **Communes.** Seuls les départements listés dans `COMMUNE_DEPARTEMENTS` sont couverts (PACA, Drôme, Isère).
-- **Trains.** Le GTFS Express inclut déjà les trains ZOU! TER ; le fichier ferroviaire séparé est désactivé pour éviter les doublons.
+- **Trains exclus.** Le GTFS Express mélange bus et trains ZOU! TER : seules les lignes de bus (types GTFS 3, 200-299, 700-799) sont gardées, avec leurs arrêts (`scripts/lib/gtfs.mjs`). Le fichier ferroviaire séparé reste désactivé.
 - **Scolaire.** Les lignes scolaires ne sont pas incluses (URL de téléchargement non retrouvée).
 - Si une URL officielle change, le workflow signale l'erreur dans `data/meta.json` ou `data/rt.json` ; il faut alors mettre à jour `scripts/sources.mjs`.
 
