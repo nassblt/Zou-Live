@@ -7,7 +7,7 @@ import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COMPUTE_MS = 2000, FRAME_MS = 100, AHEAD_MS = 1500;
-const RT_STALE_MS = 15 * 60 * 1000;   // temps réel considéré ancien au-delà de 15 min
+const RT_STALE_MS = 25 * 60 * 1000;   // temps réel considéré ancien au-delà de 25 min (passages toutes les 10 min)
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 // Texte d'alerte : entités HTML décodées (&nbsp;, &eacute;…), balises retirées, espaces normalisés

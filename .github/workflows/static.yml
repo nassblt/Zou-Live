@@ -3,7 +3,7 @@ name: Horaires ZOU!
 # Télécharge les horaires officiels et les contours des communes, puis écrit data/*.json.
 on:
   schedule:
-    - cron: '20 2 * * *'
+    - cron: '20 2,14 * * *'
   workflow_dispatch:
 
 permissions:

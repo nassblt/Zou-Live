@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.0
+- Temps réel toutes les 10 minutes (minutes hors pics, que GitHub ignore moins), au lieu de toutes les 5 minutes.
+- Horaires mis à jour deux fois par jour (2 h 20 et 14 h 20).
+- Avertissement « temps réel ancien » à partir de 25 minutes.
+
 ## 2.6.2
 - Documentation : section trains mise à jour (trains exclus du réseau).
 - Mobile : titre « ZOU! Live » sur une seule ligne.

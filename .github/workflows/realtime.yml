@@ -3,7 +3,8 @@ name: Temps réel ZOU!
 # Télécharge les retards, positions et alertes toutes les 5 minutes et écrit data/rt.json.
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    # Minutes hors pics (GitHub retarde ou ignore souvent les déclenchements à :00 et :05)
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
 
 permissions:
