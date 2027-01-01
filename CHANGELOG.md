@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0
+- Bus redessinés : formes pleines et opaques, ombre au sol, vitres, roues, phares, éclair vert pour l'électrique.
+- Plus de transparence sur les bus estimés (c'était l'effet « plastique à moitié transparent »).
+- Dessin isolé dans `busart.mjs`, un type par modèle : midibus, autocar, articulé, autocar à étage.
+
 ## 2.2.0
 - Mouvement des bus calculé sur le tracé de la route à chaque image : plus de trajet en ligne droite à travers les virages.
 - Silhouettes proportionnées fixées (taille fixe, pas d'étirement).

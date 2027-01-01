@@ -1,5 +1,6 @@
 // Interface : carte plein écran, communes cliquables, bus animés, panneau d'information.
 import { fleetOf } from './fleet.mjs';
+import { busSvg } from './busart.mjs';
 import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm } from './core.mjs';
 
 const $ = id => document.getElementById(id);
@@ -85,45 +86,14 @@ function syncStops() {
   if (show && !state.map.hasLayer(state.stopLayer)) state.stopLayer.addTo(state.map);
   if (!show && state.map.hasLayer(state.stopLayer)) state.map.removeLayer(state.stopLayer);
 }
-// Silhouettes SVG proportionnées aux modèles (vue de profil) ; éclair vert si électrique
-function winRow(x0, x1, n, y, h) {
-  const span = (x1 - x0) / n; let out = '';
-  for (let i = 0; i < n; i++) out += `<rect x="${(x0 + i * span + 1).toFixed(1)}" y="${y}" width="${(span - 3).toFixed(1)}" height="${h}" rx="1.5" fill="#dbeafe"/>`;
-  return out;
-}
-function wheelsAt(xs, cy) { return xs.map(cx => `<circle cx="${cx}" cy="${cy}" r="5" fill="#111827" stroke="#fff" stroke-width="1.5"/>`).join(''); }
-function busSvg(body, electric) {
-  const fill = 'style="fill:var(--bus-bg)" stroke="#fff" stroke-width="1.5"';
-  let shape;
-  if (body === 'artic') {
-    shape = `<rect x="1" y="6" width="46" height="26" rx="3" ${fill}/>
-      <rect x="47" y="10" width="6" height="18" fill="#374151"/>
-      <rect x="53" y="6" width="46" height="26" rx="3" ${fill}/>
-      ${winRow(4, 42, 4, 9, 10)}${winRow(56, 94, 5, 9, 10)}${wheelsAt([14, 70, 86], 33)}`;
-  } else if (body === 'double') {
-    shape = `<rect x="2" y="2" width="96" height="31" rx="4" ${fill}/>
-      ${winRow(6, 90, 8, 6, 8)}${winRow(6, 90, 8, 18, 9)}${wheelsAt([22, 78], 34)}`;
-  } else if (body === 'midi') {
-    shape = `<rect x="10" y="6" width="80" height="26" rx="3" ${fill}/>
-      ${winRow(16, 78, 4, 9, 10)}<rect x="80" y="9" width="8" height="12" rx="1.5" fill="#bfdbfe"/>
-      ${wheelsAt([26, 72], 33)}`;
-  } else {
-    shape = `<rect x="2" y="6" width="96" height="26" rx="4" ${fill}/>
-      ${winRow(8, 80, 6, 9, 10)}<rect x="86" y="9" width="10" height="12" rx="1.5" fill="#bfdbfe"/>
-      ${wheelsAt([22, 76], 33)}`;
-  }
-  const bolt = electric ? `<circle cx="94" cy="3.5" r="6" fill="#16a34a" stroke="#fff" stroke-width="1"/>
-    <path d="M95 -0.5 L91.5 4 H94 L93 7.5 L96.5 3 H94 Z" fill="#fff"/>` : '';
-  return `<svg viewBox="0 0 100 40" preserveAspectRatio="xMidYMid meet" width="60" height="24" xmlns="http://www.w3.org/2000/svg">${shape}${bolt}</svg>`;
-}
 function busIcon(route, real, fl) {
   const r = route || { short: '?', color: '1F6FEB', text: 'FFFFFF' };
   const bg = '#' + r.color;
   return L.divIcon({
-    className: 'busw', iconSize: [64, 38], iconAnchor: [32, 19],
-    html: `<div style="display:flex;flex-direction:column;align-items:center;${real ? '' : 'opacity:.78'}">
-      <div class="bsvg" style="--bus-bg:${bg};width:60px;height:24px">${busSvg(fl.body, fl.electric)}</div>
-      <span style="margin-top:1px;font-size:11px;font-weight:800;line-height:1;padding:2px 5px;border-radius:5px;border:1.5px solid #fff;box-shadow:0 1px 4px #0006;background:${bg};color:#${r.text}">${esc(r.short)}</span>
+    className: 'busw', iconSize: [80, 50], iconAnchor: [40, 25],
+    html: `<div style="display:flex;flex-direction:column;align-items:center">
+      <div class="bsvg">${busSvg(fl.body, bg, fl.electric)}</div>
+      <span style="margin-top:2px;font-size:11px;font-weight:800;line-height:1;padding:2px 6px;border-radius:5px;background:${bg};color:#${r.text};border:1px solid rgba(255,255,255,.9)">${esc(r.short)}</span>
     </div>`
   });
 }
