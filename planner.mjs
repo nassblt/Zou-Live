@@ -7,6 +7,9 @@ export const WALK_M_PER_S = 1.2;    // environ 4,3 km/h
 export const MAX_WALK_M = 350;      // marche maximale entre deux arrêts d'une correspondance
 export const MIN_TRANSFER_S = 120;  // temps minimal pour changer de bus
 export const HORIZON_MS = 12 * 3600e3;
+export const MAX_RIDES = 3;                 // nombre maximal de bus dans un trajet
+export const RIDE_PENALTY_MS = 15 * 60e3;   // chaque bus de plus compte comme 15 min de trajet au classement
+export const ALT_MAX_DELAY_MS = 90 * 60e3;  // une option de remplacement ne doit pas être plus de 90 min plus lente
 
 function metres(a, b) {
   const R = 6371000, r = Math.PI / 180;
@@ -61,49 +64,75 @@ export function buildConnections(m, startMs, horizonMs = HORIZON_MS) {
   return conns;
 }
 
-// Recherche au plus tôt depuis plusieurs arrêts de départ (avec heure) jusqu'à un ensemble d'arrêts d'arrivée
-function search(m, conns, foot, sources, targets, banned) {
-  const n = m.stops.length, arr = new Float64Array(n).fill(Infinity), pred = new Array(n).fill(null);
-  const boarded = new Set();
-  const relaxWalk = (s) => {
-    for (const [j, w] of foot[s]) {
-      const t2 = arr[s] + w * 1000;
-      if (t2 < arr[j]) { arr[j] = t2; pred[j] = { kind: 'walk', from: s, dep: arr[s], arr: t2 }; }
+// Recherche par tours : le tour k correspond à k bus au maximum. Pour chaque tour on garde l'arrivée
+// la plus tôt, ce qui donne les compromis « arrivée / nombre de bus » (un trajet n'est retenu que
+// s'il arrive plus tôt qu'un trajet avec moins de bus).
+function searchRounds(m, conns, foot, sources, targets, banned, K = MAX_RIDES) {
+  const n = m.stops.length;
+  const tau = Array.from({ length: K + 1 }, () => new Float64Array(n).fill(Infinity));
+  const P = Array.from({ length: K + 1 }, () => new Array(n).fill(null));
+  // Enregistre une arrivée au niveau k (et aux niveaux supérieurs, qui peuvent faire au plus autant)
+  const setAt = (k, s, t, obj) => {
+    for (let L = k; L <= K; L++) {
+      if (t < tau[L][s]) { tau[L][s] = t; P[L][s] = obj; } else break;
     }
   };
-  for (const src of sources) {
-    if (src.t < arr[src.si]) { arr[src.si] = src.t; pred[src.si] = { kind: 'start' }; }
-  }
-  for (const src of sources) relaxWalk(src.si);
+  const relax = (k, s) => {
+    const base = tau[k][s], prev = P[k][s];
+    for (const [j, w] of foot[s]) {
+      const t2 = base + w * 1000;
+      setAt(k, j, t2, { kind: 'walk', from: s, to: j, dep: base, arr: t2, prev });
+    }
+  };
+  for (const src of sources) setAt(0, src.si, src.t, { kind: 'start', to: src.si, arr: src.t, prev: null, transfer: !!src.transfer });
+  for (const src of sources) relax(0, src.si);
+
+  const onTrip = Array.from({ length: K + 1 }, () => new Map());
   for (const c of conns) {
     if (banned.has(c.trip)) continue;
-    if (!boarded.has(c.trip)) {
-      const a = arr[c.from];
-      if (a === Infinity) continue;
-      const buffer = pred[c.from] && pred[c.from].kind === 'start' ? 0 : MIN_TRANSFER_S * 1000;
-      if (a + buffer > c.dep) continue;
-      boarded.add(c.trip);
-    }
-    if (c.arr < arr[c.to]) {
-      arr[c.to] = c.arr;
-      pred[c.to] = { kind: 'ride', trip: c.trip, from: c.from, dep: c.dep, arr: c.arr };
-      relaxWalk(c.to);
+    for (let k = 1; k <= K; k++) {
+      let hop;
+      const cur = onTrip[k].get(c.trip);
+      if (cur) {
+        // Déjà à bord de ce bus à ce niveau : on continue
+        hop = { kind: 'ride', trip: c.trip, from: c.from, to: c.to, dep: c.dep, arr: c.arr, prev: cur };
+      } else {
+        const a = tau[k - 1][c.from];
+        if (a === Infinity) continue;
+        const pv = P[k - 1][c.from];
+        const buffer = pv && pv.kind === 'start' && !pv.transfer ? 0 : MIN_TRANSFER_S * 1000;
+        if (a + buffer > c.dep) continue;
+        hop = { kind: 'ride', trip: c.trip, from: c.from, to: c.to, dep: c.dep, arr: c.arr, prev: pv };
+      }
+      onTrip[k].set(c.trip, hop);
+      if (c.arr < tau[k][c.to]) {
+        setAt(k, c.to, c.arr, hop);
+        relax(k, c.to);
+      }
     }
   }
-  let best = -1, bestT = Infinity;
-  for (const s of targets) if (arr[s] < bestT) { bestT = arr[s]; best = s; }
-  if (best < 0) return null;
-  // Reconstruction du chemin depuis l'arrivée
+
+  // Un candidat par tour qui améliore l'arrivée (moins de bus = arrivée plus tard, sinon inutile)
+  const cands = [];
+  let bestSoFar = Infinity;
+  for (let L = 1; L <= K; L++) {
+    let best = -1, bestT = Infinity;
+    for (const s of targets) if (tau[L][s] < bestT) { bestT = tau[L][s]; best = s; }
+    if (best < 0 || bestT >= bestSoFar) continue;
+    bestSoFar = bestT;
+    const chain = chainTo(P[L][best]);
+    if (chain) cands.push({ segs: chain.segs, start: chain.start, arrive: bestT });
+  }
+  return cands;
+}
+
+// Remonte la chaîne des segments (chaque segment pointe vers le précédent) jusqu'au départ
+function chainTo(o) {
   const segs = [];
-  let s = best, guard = 0;
-  while (pred[s] && pred[s].kind !== 'start' && guard++ < 1000) {
-    const p = pred[s];
-    segs.push({ ...p, to: s });
-    s = p.from;
-  }
-  if (!pred[s] || pred[s].kind !== 'start') return null;
-  segs.reverse();
-  return { segs, start: s, arrive: bestT };
+  let guard = 0;
+  while (o && o.kind !== 'start' && guard++ < 1000) { segs.push(o); o = o.prev; }
+  if (!o || o.kind !== 'start') return null;
+  return { segs: segs.reverse(), start: o.to };
 }
 
 // Regroupe les segments en trajets : bus (un même véhicule) et marche
@@ -126,45 +155,67 @@ function toLegs(m, segs) {
   });
 }
 
+// Classement : arrivée, plus une pénalité par bus supplémentaire
+export function score(r) {
+  return r.arriveMs + Math.max(0, r.buses - 1) * RIDE_PENALTY_MS;
+}
+
+// Meilleur candidat d'un tronçon (départ → arrêts d'arrivée), selon le classement
+function bestLeg(m, conns, foot, sources, targets, banned) {
+  let best = null, bestScore = Infinity;
+  for (const c of searchRounds(m, conns, foot, sources, targets, banned)) {
+    const legs = toLegs(m, c.segs);
+    const buses = legs.filter(l => l.kind === 'bus').length;
+    const sc = c.arrive + Math.max(0, buses - 1) * RIDE_PENALTY_MS;
+    if (sc < bestScore) { bestScore = sc; best = { ...c, buses }; }
+  }
+  return best;
+}
+
 // Itinéraire complet : départ → étapes → arrivée. places : [{ name, stops: [indices] }, …]
 export function planJourney(m, startMs, places, opts = {}) {
   if (!places || places.length < 2) return null;
   const foot = footpaths(m);
   const conns = opts.conns || buildConnections(m, startMs);
   const banned = opts.banned || new Set();
-  let sources = places[0].stops.map(si => ({ si, t: startMs }));
+  let sources = places[0].stops.map(si => ({ si, t: startMs, transfer: false }));
   const allSegs = [];
   for (let k = 1; k < places.length; k++) {
-    const r = search(m, conns, foot, sources, new Set(places[k].stops), banned);
+    const r = bestLeg(m, conns, foot, sources, new Set(places[k].stops), banned);
     if (!r) return null;
     allSegs.push(...r.segs);
     const last = r.segs.length ? r.segs[r.segs.length - 1].to : r.start;
-    sources = [{ si: last, t: r.arrive }];
+    // À une étape, on descend du bus : il faut le temps de changer avant le bus suivant
+    sources = [{ si: last, t: r.arrive, transfer: true }];
   }
   const legs = toLegs(m, allSegs);
   if (!legs.length) return null;
   const departMs = legs[0].dep;
-  // Attente avant chaque bus (depuis la fin du trajet précédent)
+  // Attente avant chaque trajet (depuis la fin du précédent)
   let prevEnd = startMs;
   for (const l of legs) {
     l.wait = Math.max(0, (l.dep - prevEnd) / 1000);
     prevEnd = l.arr;
   }
   const buses = legs.filter(l => l.kind === 'bus');
-  return { departMs, arriveMs: legs[legs.length - 1].arr, legs, buses: buses.length, trips: new Set(buses.map(b => b.trip)) };
+  const walkMs = legs.filter(l => l.kind === 'walk').reduce((a, l) => a + (l.arr - l.dep), 0);
+  return { departMs, arriveMs: legs[legs.length - 1].arr, legs, buses: buses.length, walkMs, trips: new Set(buses.map(b => b.trip)) };
 }
 
-// Meilleur itinéraire, puis jusqu'à deux autres en interdisant les bus déjà utilisés
+// Jusqu'à `count` options : la meilleure selon le classement, puis des alternatives qui n'utilisent
+// pas les mêmes bus et ne sont pas plus de 90 min plus lentes.
 export function planOptions(m, startMs, places, count = 3) {
   const conns = buildConnections(m, startMs);
   const out = [];
   const banned = new Set();
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < count * 2 && out.length < count; i++) {
     const r = planJourney(m, startMs, places, { conns, banned: new Set(banned) });
     if (!r) break;
-    if (out.some(o => o.arriveMs === r.arriveMs && o.departMs === r.departMs)) break;
-    out.push(r);
     for (const t of r.trips) banned.add(t);
+    if (out.length && r.arriveMs > out[0].arriveMs + ALT_MAX_DELAY_MS) break;
+    // Option dominée : arrive aussi tard avec au moins autant de bus qu'une option déjà retenue
+    if (out.some(o => r.arriveMs >= o.arriveMs && r.buses >= o.buses)) continue;
+    out.push(r);
   }
-  return out;
+  return out.sort((a, b) => score(a) - score(b));
 }

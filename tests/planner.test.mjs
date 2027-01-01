@@ -74,3 +74,33 @@ test('retard réel : la correspondance manquée est remplacée', () => {
   assert.ok(r);
   assert.equal(hhmm(r.arriveMs), '09:30', 'sans T2 possible, le direct T3 arrive à 09:30');
 });
+
+// Même réseau, mais le trajet direct T3 arrive à l'heure donnée (en secondes depuis minuit)
+function modelWithDirect(arrSec) {
+  const net = network();
+  net.trips[2] = [0, 'T3', 2, 0, 'D', 0, -1, [0, 3], [1, 2], [28700, arrSec], [28700, arrSec]];
+  return createModel(net, { features: [] });
+}
+
+test('direct 10 min plus lent que la correspondance : le direct est préféré (moins de bus)', () => {
+  // Correspondance T1+T2 arrive à 08:30 (08:45 avec la pénalité), direct à 08:40
+  const m = modelWithDirect(8 * 3600 + 40 * 60);
+  const r = planJourney(m, at(7, 50), [place(m, 0), place(m, 3)]);
+  assert.equal(r.buses, 1);
+  assert.equal(hhmm(r.arriveMs), '08:40');
+});
+
+test('direct 20 min plus lent que la correspondance : la correspondance est gardée', () => {
+  const m = modelWithDirect(8 * 3600 + 50 * 60);
+  const r = planJourney(m, at(7, 50), [place(m, 0), place(m, 3)]);
+  assert.equal(r.buses, 2);
+  assert.equal(hhmm(r.arriveMs), '08:30');
+});
+
+test('les options ne dépassent jamais 3 bus et restent dans les 90 min du meilleur trajet', () => {
+  const m = model();
+  const opts = planOptions(m, at(7, 50), [place(m, 0), place(m, 3)], 3);
+  assert.ok(opts.length >= 1);
+  for (const o of opts) assert.ok(o.buses <= 3);
+  for (const o of opts) assert.ok(o.arriveMs <= opts[0].arriveMs + 90 * 60e3 || o === opts[0]);
+});

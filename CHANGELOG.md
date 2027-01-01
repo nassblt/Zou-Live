@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.0
+- Accueil : les lignes du réseau ne sont plus affichées à l'ouverture. Restent les bus en service ; les lignes utilisées apparaissent seulement pour un itinéraire (ou une ligne choisie).
+- Itinéraire : les fautes de frappe sont acceptées (« Digne les Bain » → Digne-les-Bains), avec indication du lieu reconnu.
+- Itinéraire : le classement privilégie moins de correspondances (chaque bus de plus compte comme 15 min de trajet), avec 3 bus au maximum. Une alternative plus de 90 min plus lente n'est pas proposée.
+- Itinéraire : durées en heures au-delà de 59 min (« 1 h 51 »), bouton pour inverser départ et arrivée.
+- Itinéraire : une fois le trajet calculé, le formulaire se réduit en résumé (« Modifier », « Réduire ») pour laisser voir le tracé sur la carte.
+- Itinéraire : détail par bus (ligne, direction, arrêts de montée et descente, durée), attente à chaque correspondance, et points de départ, correspondance et arrivée sur la carte.
+
 ## 2.8.0
 - Itinéraire : bouton « Itinéraire » en haut. Saisir un départ et une arrivée (arrêt ou commune, avec suggestions), ajouter jusqu'à 4 étapes (par exemple une ville à traverser), et choisir « Partir maintenant » ou une heure de départ (demain si l'heure est passée).
 - Calcul sur les horaires réels du jour, avec les retards et suppressions temps réel connus. Jusqu'à 3 options, chacune utilisant des bus différents.

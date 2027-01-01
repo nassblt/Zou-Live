@@ -147,6 +147,7 @@ function setupLayers() {
   map.addSource('route-stops', { type: 'geojson', data: EMPTY });
   map.addSource('buses', { type: 'geojson', data: EMPTY });
   map.addSource('plan', { type: 'geojson', data: EMPTY });
+  map.addSource('plan-pts', { type: 'geojson', data: EMPTY });
   const round = { 'line-join': 'round', 'line-cap': 'round' };
 
   map.addLayer({ id: 'communes', type: 'fill', source: 'communes', paint: { 'fill-color': '#000000', 'fill-opacity': 0.01 } });
@@ -154,11 +155,13 @@ function setupLayers() {
   map.addLayer({ id: 'overview-casing', type: 'line', source: 'overview', layout: round, paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.6 } });
   map.addLayer({ id: 'overview', type: 'line', source: 'overview', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 3, 'line-opacity': 0.95 } });
   map.addLayer({ id: 'route-hi', type: 'line', source: 'route-hi', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
+  ['overview-casing', 'overview', 'stops'].forEach(id => map.setLayoutProperty(id, 'visibility', 'none'));
   map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
   map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
   // Itinéraire choisi : bus en couleur de ligne, marche en pointillés
   map.addLayer({ id: 'plan-bus', type: 'line', source: 'plan', filter: ['!=', ['get', 'w'], 1], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
   map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'w'], 1], layout: round, paint: { 'line-color': '#1f2937', 'line-width': 3, 'line-dasharray': [1, 1.4] } });
+  map.addLayer({ id: 'plan-pts', type: 'circle', source: 'plan-pts', paint: { 'circle-radius': ['match', ['get', 'k'], 'C', 5, 7], 'circle-color': ['match', ['get', 'k'], 'A', '#16a34a', 'B', '#dc2626', '#ffffff'], 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 2 } });
   // Bus : sprite de dessus posé sur la chaussée (pitch « map »), tourné selon le cap
   // À faible zoom, chaque bus est un point de la couleur de sa ligne (visible sur la vue d'ensemble)
   map.addLayer({
@@ -428,16 +431,22 @@ function computeAndUpdate() {
 $('panelClose').addEventListener('click', closePanel);
 
 // ---------- Itinéraires ----------
-const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’\-.,]/g, ' ').replace(/\s+/g, ' ').trim();
+// Durée lisible : « 59 min », puis « 1 h 05 »
+const fmtDur = ms => {
+  const t = Math.max(1, Math.round(ms / 60000));
+  if (t < 60) return t + '\u00a0min';
+  return Math.floor(t / 60) + '\u00a0h\u00a0' + String(t % 60).padStart(2, '0');
+};
 
 // Index de saisie : communes (toutes leurs gares) et noms d'arrêts (tous les arrêts portant ce nom)
 function placeIndex() {
   if (state.placeIdx) return state.placeIdx;
   const m = state.m, byName = new Map(), communes = new Map();
-  m.stops.forEach(s => {
-    const k = norm(s.name);
-    if (!byName.has(k)) byName.set(k, { name: s.name, stops: [] });
-    byName.get(k).stops.push(s.i);
+  m.stops.forEach(st => {
+    const k = norm(st.name);
+    if (!byName.has(k)) byName.set(k, { name: st.name, stops: [] });
+    byName.get(k).stops.push(st.i);
   });
   m.communes.forEach((c, ci) => {
     const stops = m.communeStops[ci] || [];
@@ -446,20 +455,42 @@ function placeIndex() {
   state.placeIdx = { byName, communes };
   return state.placeIdx;
 }
-function resolvePlace(text) {
+// Distance d'édition (Levenshtein) ; renvoie cap + 1 dès qu'elle dépasse cap
+function editDist(a, b, cap) {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > cap) return cap + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// Lieu saisi : exact, sinon le plus proche (fautes de frappe, début de nom). Renvoie null si rien de proche.
+function findPlace(text) {
   const k = norm(text);
   if (!k) return null;
   const idx = placeIndex();
-  if (idx.communes.has(k)) return idx.communes.get(k);
-  if (idx.byName.has(k)) return idx.byName.get(k);
-  return null;
-}
-function fillPlaces() {
-  const dl = $('places');
-  if (dl.childElementCount) return;
-  const idx = placeIndex();
-  const names = [...[...idx.communes.values()].map(c => c.name), ...[...idx.byName.values()].map(p => p.name)];
-  dl.innerHTML = [...new Set(names)].sort((a, b) => a.localeCompare(b, 'fr')).map(n => `<option value="${esc(n)}">`).join('');
+  if (idx.communes.has(k)) return { place: idx.communes.get(k), exact: true };
+  if (idx.byName.has(k)) return { place: idx.byName.get(k), exact: true };
+  const cap = k.length <= 4 ? 1 : k.length <= 9 ? 2 : 3;
+  let best = null, bestD = Infinity;
+  const consider = (map, bonus) => {
+    for (const [key, p] of map) {
+      let d = editDist(k, key, cap) + bonus;
+      if (k.length >= 4 && (key.startsWith(k + ' ') || key === k + 's')) d = Math.min(d, 0.5 + bonus);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+  };
+  consider(idx.communes, 0);
+  consider(idx.byName, 0.5);
+  return best && bestD <= cap ? { place: best, exact: false } : null;
 }
 function addVia(value = '') {
   if (document.querySelectorAll('#vias .vrow').length >= 4) return;
@@ -469,6 +500,13 @@ function addVia(value = '') {
   row.querySelector('button').addEventListener('click', () => row.remove());
   $('vias').appendChild(row);
 }
+function fillPlaces() {
+  const dl = $('places');
+  if (dl.childElementCount) return;
+  const idx = placeIndex();
+  const names = [...[...idx.communes.values()].map(c => c.name), ...[...idx.byName.values()].map(p => p.name)];
+  dl.innerHTML = [...new Set(names)].sort((x, y) => x.localeCompare(y, 'fr')).map(n => `<option value="${esc(n)}">`).join('');
+}
 function startMsFromInput() {
   if ($('whenSel').value !== 'time' || !$('whenT').value) return Date.now();
   const [h, mi] = $('whenT').value.split(':').map(Number);
@@ -477,19 +515,35 @@ function startMsFromInput() {
   if (t < Date.now() - 60e3) t += 86400e3;
   return t;
 }
+function setFormOpen(open) {
+  $('tripForm').hidden = !open;
+  $('trip').classList.toggle('editing', open);
+  $('tripRes').hidden = open;
+  $('tripSum').hidden = open || !state.plans;
+}
 function runTrip() {
   const msg = $('tripMsg');
   const typed = [$('fromIn').value.trim(), ...[...$('vias').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean), $('toIn').value.trim()];
-  if (!typed[0] || !typed[typed.length - 1]) { msg.textContent = 'Indiquez un départ et une arrivée (nom d’arrêt ou de commune).'; return; }
-  const places = typed.map(resolvePlace);
-  const bad = places.findIndex(p => !p);
-  if (bad >= 0) { msg.textContent = `Lieu introuvable : « ${typed[bad]} ». Choisissez une suggestion de la liste.`; return; }
+  if (!typed[0] || !typed[typed.length - 1]) { msg.textContent = 'Indiquez un départ et une arrivée.'; return; }
+  const found = typed.map(findPlace);
+  const bad = found.findIndex(f => !f);
+  if (bad >= 0) { msg.textContent = `Lieu introuvable : « ${typed[bad]} ». Essayez le nom d’une commune ou d’un arrêt proposé dans la liste.`; return; }
   msg.textContent = 'Calcul…';
+  const places = found.map(f => f.place);
+  const fixes = found.map((f, i) => (f.exact ? null : `« ${typed[i]} » → ${f.place.name}`)).filter(Boolean);
   setTimeout(() => {
-    const opts = planOptions(state.m, startMsFromInput(), places, 3);
-    if (!opts.length) { msg.textContent = 'Aucun itinéraire dans les 12 prochaines heures.'; state.plans = null; clearPlan(); $('tripRes').innerHTML = ''; return; }
+    const startMs = startMsFromInput();
+    const opts = planOptions(state.m, startMs, places, 3);
+    if (!opts.length) {
+      msg.textContent = 'Aucun itinéraire trouvé dans les 12 prochaines heures.';
+      state.plans = null; clearPlan(); $('tripRes').innerHTML = ''; $('tripSum').hidden = true;
+      return;
+    }
     msg.textContent = '';
     state.plans = opts; state.planSel = 0;
+    state.planMeta = { from: places[0].name, to: places[places.length - 1].name, startMs, fixes };
+    setFormOpen(false);
+    $('trip').classList.remove('mini');
     showPlan(0);
   }, 20);
 }
@@ -507,37 +561,77 @@ function planFeatures(p) {
   }
   return feats;
 }
+// Points : A (départ), C (montée dans chaque bus après le premier : correspondances et étapes), B (arrivée)
+function planPoints(p) {
+  const m = state.m, pts = [];
+  const add = (si, k) => { const st = m.stops[si]; pts.push({ type: 'Feature', properties: { k }, geometry: { type: 'Point', coordinates: [st.lon, st.lat] } }); };
+  const buses = p.legs.filter(l => l.kind === 'bus');
+  if (p.legs.length) add(p.legs[0].from, 'A');
+  buses.slice(1).forEach(l => add(l.from, 'C'));
+  if (p.legs.length) add(p.legs[p.legs.length - 1].to, 'B');
+  return pts;
+}
 function showPlan(i) {
   state.planSel = i;
-  const feats = planFeatures(state.plans[i]);
+  const p = state.plans[i];
+  const feats = planFeatures(p), pts = planPoints(p);
   state.map.getSource('plan').setData({ type: 'FeatureCollection', features: feats });
+  state.map.getSource('plan-pts').setData({ type: 'FeatureCollection', features: pts });
   let w = 181, s = 91, e = -181, n = -91;
   for (const f of feats) for (const [x, y] of f.geometry.coordinates) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
   const narrow = matchMedia('(max-width:600px)').matches;
-  state.map.fitBounds([[w, s], [e, n]], { padding: { top: 60, bottom: 60, left: narrow ? 40 : 360, right: 40 }, maxZoom: 15, duration: 600 });
+  const pad = { top: 60, bottom: 60, left: narrow ? 40 : 360, right: 40 };
+  if (feats.length) state.map.fitBounds([[w, s], [e, n]], { padding: pad, maxZoom: 15, duration: 600 });
   renderPlans();
 }
 function clearPlan() {
   state.plans = null;
-  if (state.map && state.map.getSource('plan')) state.map.getSource('plan').setData(EMPTY);
+  if (state.map && state.map.getSource('plan')) {
+    state.map.getSource('plan').setData(EMPTY);
+    state.map.getSource('plan-pts').setData(EMPTY);
+  }
+}
+function badgeHtml(route) {
+  return `<span class="badge" style="background:#${esc(route.color)};color:#${esc(route.text)}">${esc(route.short)}</span>`;
 }
 function renderPlans() {
-  const m = state.m, list = state.plans || [], i = state.planSel || 0, p = list[i];
+  const m = state.m, list = state.plans || [], i = state.planSel || 0, p = list[i], meta = state.planMeta || {};
   if (!p) return;
-  const mins = (a, b) => Math.max(1, Math.round((b - a) / 60000));
-  const opts = list.map((o, k) => `<button class="opt${k === i ? ' sel' : ''}" data-plan="${k}" type="button">${hhmm(o.departMs)} → ${hhmm(o.arriveMs)} · ${mins(o.departMs, o.arriveMs)} min · ${o.buses} bus</button>`).join('');
+  const dur = o => fmtDur(o.arriveMs - o.departMs);
+  const busWord = o => (o.buses > 1 ? o.buses + ' bus' : '1 bus');
+  // Résumé (formulaire réduit)
+  $('tripSum').innerHTML = `<div class="sumRoute">${esc(meta.from || '')} → ${esc(meta.to || '')}</div>` +
+    `<div class="muted">${hhmm(p.departMs)} → ${hhmm(p.arriveMs)} · ${dur(p)} · ${busWord(p)}</div>` +
+    `<div class="sumAct"><button type="button" class="linkbtn" data-act="edit">Modifier</button><button type="button" class="linkbtn" data-act="mini">${$('trip').classList.contains('mini') ? 'Détails' : 'Réduire'}</button></div>`;
+  $('tripSum').hidden = !$('tripForm').hidden;
+  // Options
+  const opts = list.map((o, k) => {
+    const badges = o.legs.filter(l => l.kind === 'bus').map(l => badgeHtml(l.route)).join(' ');
+    return `<button class="opt${k === i ? ' sel' : ''}" data-plan="${k}" type="button">` +
+      `<span class="oh">${k === 0 ? 'Recommandé' : 'Autre trajet'}</span>` +
+      `<span class="ot">${hhmm(o.departMs)} → ${hhmm(o.arriveMs)}</span>` +
+      `<span class="muted">${dur(o)} · ${busWord(o)}</span>` +
+      `<span class="badges">${badges || '<span class="muted">à pied</span>'}</span></button>`;
+  }).join('');
+  // Étapes détaillées
   let steps = '';
   for (const l of p.legs) {
-    if (l.wait >= 60) steps += `<div class="step"><span class="t"></span><span class="w">Attente ${Math.round(l.wait / 60)} min à ${esc(m.stops[l.from].name)}</span></div>`;
+    if (l.wait >= 60) steps += `<li class="st wait"><span class="t"></span><span class="rl"></span><span class="c">Attente ${fmtDur(l.wait * 1000)} à ${esc(m.stops[l.from].name)}</span></li>`;
     if (l.kind === 'bus') {
-      steps += `<div class="step"><span class="badge" style="background:#${esc(l.route.color)};color:#${esc(l.route.text)}">${esc(l.route.short)}</span><span class="t">${hhmm(l.dep)}</span><span>Monter à ${esc(m.stops[l.from].name)}, descendre à ${esc(m.stops[l.to].name)} à ${hhmm(l.arr)} (${l.stopCount} arrêt${l.stopCount > 1 ? 's' : ''})</span></div>`;
+      const head = m.trips[l.trip].headsign ? `<div class="muted">Direction ${esc(m.trips[l.trip].headsign)}</div>` : '';
+      steps += `<li class="st"><span class="t">${hhmm(l.dep)}</span><span class="rl"><i></i></span><span class="c">` +
+        `<div>${badgeHtml(l.route)} Monter à <b>${esc(m.stops[l.from].name)}</b></div>${head}` +
+        `<div>Descendre à <b>${esc(m.stops[l.to].name)}</b>, ${hhmm(l.arr)} · ${l.stopCount} arrêt${l.stopCount > 1 ? 's' : ''} · ${fmtDur(l.arr - l.dep)}</div></span></li>`;
     } else {
-      steps += `<div class="step"><span class="t">${hhmm(l.dep)}</span><span>Marche jusqu’à ${esc(m.stops[l.to].name)} (${mins(l.dep, l.arr)} min)</span></div>`;
+      const same = m.stops[l.from].name === m.stops[l.to].name;
+      steps += `<li class="st walk"><span class="t">${hhmm(l.dep)}</span><span class="rl"></span><span class="c muted">` +
+        (same ? `Changer d’arrêt à pied (${fmtDur(l.arr - l.dep)})` : `Marcher ${fmtDur(l.arr - l.dep)} jusqu’à ${esc(m.stops[l.to].name)}`) + `</span></li>`;
     }
   }
-  steps += `<div class="step"><span class="t">${hhmm(p.arriveMs)}</span><span><b>Arrivée</b></span></div>`;
-  const note = list.length > 1 ? '<div class="muted" style="margin-top:8px">Autres options (bus différents) :</div>' : '';
-  $('tripRes').innerHTML = `<div class="muted" style="margin-top:10px">Départ ${hhmm(p.departMs)}, arrivée ${hhmm(p.arriveMs)}, ${mins(p.departMs, p.arriveMs)} min, ${p.buses} bus</div>${note}<div class="opts">${opts}</div>${steps}`;
+  steps += `<li class="st end"><span class="t">${hhmm(p.arriveMs)}</span><span class="rl"><i></i></span><span class="c"><b>Arrivée</b> à ${esc(meta.to || '')}</span></li>`;
+  const fixes = meta.fixes && meta.fixes.length ? `<div class="muted fixnote">Lieux reconnus : ${meta.fixes.map(esc).join(' ; ')}</div>` : '';
+  const head = list.length > 1 ? '<div class="secTitle">Trajets proposés</div>' : '';
+  $('tripRes').innerHTML = `${fixes}${head}<div class="opts">${opts}</div><div class="secTitle">Détail du trajet</div><ol class="tl">${steps}</ol>`;
 }
 function toggleTrip(force) {
   const el = $('trip');
@@ -546,17 +640,25 @@ function toggleTrip(force) {
   if (show) {
     fillPlaces();
     if (!$('whenT').value) $('whenT').value = hhmm(Date.now());
-  } else clearPlan();
+    setFormOpen(!state.plans);
+  } else { clearPlan(); el.classList.remove('mini'); }
 }
 $('tripBtn').addEventListener('click', () => toggleTrip());
 $('tripClose').addEventListener('click', () => toggleTrip(false));
 $('addVia').addEventListener('click', () => addVia());
+$('swapBtn').addEventListener('click', () => { const f = $('fromIn'), t = $('toIn'); [f.value, t.value] = [t.value, f.value]; });
 $('whenSel').addEventListener('change', () => { $('whenT').hidden = $('whenSel').value !== 'time'; });
 $('tripGo').addEventListener('click', runTrip);
 $('trip').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') runTrip(); });
 $('tripRes').addEventListener('click', e => {
   const b = e.target.closest('[data-plan]');
-  if (b) { showPlan(+b.dataset.plan); }
+  if (b) showPlan(+b.dataset.plan);
+});
+$('tripSum').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'edit') setFormOpen(true);
+  if (b.dataset.act === 'mini') { const el = $('trip'); el.classList.toggle('mini'); renderPlans(); }
 });
 
 (async function boot() {

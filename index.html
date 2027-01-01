@@ -36,12 +36,31 @@ html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,"Segoe UI",
 #trip .row select{flex:1}
 #trip .row input{flex:1}
 #trip .linkbtn{border:0;background:none;color:var(--acc);padding:6px 0;cursor:pointer;font:inherit;font-size:12px}
-#trip .opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-#trip .opt{border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:9px;padding:5px 8px;cursor:pointer;font:inherit;font-size:12px}
+#trip .linkrow{display:flex;gap:14px;margin-top:4px}
+#trip .opts{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+#trip .opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:10px;padding:8px 10px;cursor:pointer;font:inherit;font-size:13px}
 #trip .opt.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
-#trip .step{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
-#trip .step .t{min-width:44px;font-variant-numeric:tabular-nums;color:var(--mut)}
-#trip .step .w{color:var(--acc);font-size:12px}
+#trip .opt .oh{font-size:11px;font-weight:700;color:var(--acc);text-transform:uppercase;letter-spacing:.03em}
+#trip .opt .ot{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+#trip .badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+#trip .secTitle{font-size:12px;font-weight:700;color:var(--mut);margin-top:12px;text-transform:uppercase;letter-spacing:.03em}
+#trip .fixnote{font-size:12px;margin-top:8px}
+#trip ol.tl{list-style:none;margin:6px 0 0;padding:0}
+#trip .st{display:grid;grid-template-columns:48px 14px 1fr;gap:6px;align-items:start;padding:6px 0;font-size:13px}
+#trip .st .t{font-variant-numeric:tabular-nums;color:var(--mut);padding-top:1px}
+#trip .st .rl{position:relative;align-self:stretch;min-height:16px}
+#trip .st .rl::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:2px solid var(--line)}
+#trip .st .rl i{position:relative;display:block;width:10px;height:10px;margin:4px auto 0;border-radius:50%;background:var(--acc)}
+#trip .st.end .rl i{background:#dc2626}
+#trip .st:first-child .rl::before{top:8px}
+#trip .st.wait{font-size:12px;color:var(--acc)}
+#trip .st.wait .rl::before{display:none}
+#trip .st.walk .rl::before{border-left-style:dotted}
+#trip .st .c > div{margin-bottom:2px}
+#tripSum{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:13px}
+#tripSum .sumRoute{font-weight:700;font-size:14px}
+#tripSum .sumAct{display:flex;gap:14px;margin-top:4px}
+#trip.mini #tripRes{display:none}
 #legend .k{display:flex;align-items:center;gap:6px;margin-top:4px}
 #banner{left:12px;right:12px;top:auto;bottom:70px;padding:9px 12px;font-size:13px;display:none;border-left:4px solid #ff9f1c;max-width:460px}
 #banner.show{display:block}
@@ -108,16 +127,19 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 
 <div id="trip" class="float" role="dialog" aria-label="Itinéraire">
   <div class="tripHead"><b>Itinéraire</b><button class="x" id="tripClose" type="button" aria-label="Fermer">✕</button></div>
-  <label>Départ<input id="fromIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
-  <div id="vias"></div>
-  <button id="addVia" class="linkbtn" type="button">+ Ajouter une étape</button>
-  <label>Arrivée<input id="toIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
-  <div class="row">
-    <select id="whenSel" aria-label="Heure de départ"><option value="now">Partir maintenant</option><option value="time">Partir à…</option></select>
-    <input id="whenT" type="time" aria-label="Heure de départ" hidden>
+  <div id="tripForm">
+    <label>Départ<input id="fromIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
+    <div id="vias"></div>
+    <div class="linkrow"><button id="addVia" class="linkbtn" type="button">+ Ajouter une étape</button><button id="swapBtn" class="linkbtn" type="button">⇅ Inverser</button></div>
+    <label>Arrivée<input id="toIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
+    <div class="row">
+      <select id="whenSel" aria-label="Heure de départ"><option value="now">Partir maintenant</option><option value="time">Partir à…</option></select>
+      <input id="whenT" type="time" aria-label="Heure de départ" hidden>
+    </div>
+    <button id="tripGo" class="pbtn" type="button">Chercher</button>
   </div>
-  <button id="tripGo" class="pbtn" type="button">Chercher</button>
   <div id="tripMsg" class="muted"></div>
+  <div id="tripSum" hidden></div>
   <div id="tripRes"></div>
 </div>
 <datalist id="places"></datalist>
