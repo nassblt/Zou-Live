@@ -1,13 +1,13 @@
 {
   "name": "zou-live",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": true,
   "type": "module",
   "description": "Carte temps réel des lignes ZOU! (Région Sud) - données officielles GTFS / GTFS-RT",
   "scripts": {
     "build:static": "node scripts/build-static.mjs",
     "build:realtime": "node scripts/build-realtime.mjs",
-    "test": "node --test tests/pipeline.test.mjs"
+    "test": "node --test tests/pipeline.test.mjs tests/bus-only.test.mjs"
   },
   "dependencies": {
     "gtfs-realtime-bindings": "^1.1.1",

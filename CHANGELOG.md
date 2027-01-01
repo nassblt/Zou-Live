@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.0
+- Seules les lignes de bus sont affichées : les lignes ferroviaires (TER, Intermétropole en train) du fichier Express sont retirées à la construction des données, ainsi que leurs arrêts.
+- Bus visibles sur la vue d'ensemble : chaque bus est un point de la couleur de sa ligne à faible zoom, et devient un bus dessiné en zoomant. Les points sont cliquables.
+- Tests : filtre bus/trains ajouté.
+- Nettoyage : règles CSS de l'ancienne version retirées, légende mise à jour.
+
 ## 2.5.0
 - Icône du site (favicon) : bus de profil dessiné dans les couleurs de la livrée.
 - Écran de chargement : un bus de profil roule sur une route droite, vers la droite (sens de la porte avant), pendant le chargement des horaires. Animation désactivée si le système demande moins de mouvement.

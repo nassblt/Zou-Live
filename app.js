@@ -147,11 +147,19 @@ function setupLayers() {
   map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
   map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
   // Bus : sprite de dessus posé sur la chaussée (pitch « map »), tourné selon le cap
+  // À faible zoom, chaque bus est un point de la couleur de sa ligne (visible sur la vue d'ensemble)
   map.addLayer({
-    id: 'buses', type: 'symbol', source: 'buses', filter: ['==', ['get', 't'], 'b'],
+    id: 'bus-dots', type: 'circle', source: 'buses', filter: ['==', ['get', 't'], 'b'], maxzoom: 12,
+    paint: {
+      'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3.5, 10, 4.5, 12, 6],
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5
+    }
+  });
+  map.addLayer({
+    id: 'buses', type: 'symbol', source: 'buses', filter: ['==', ['get', 't'], 'b'], minzoom: 11.5,
     layout: {
       'icon-image': ['get', 'img'],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.07, 13, 0.16, 15, 0.3, 17, 0.5, 19, 0.9],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 11.5, 0.1, 13, 0.16, 15, 0.3, 17, 0.5, 19, 0.9],
       'icon-rotate': ['get', 'hd'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
       'icon-allow-overlap': true, 'icon-ignore-placement': true
     }
@@ -169,10 +177,10 @@ function setupLayers() {
 }
 function bindMapEvents() {
   const map = state.map;
-  const hitLayers = ['buses', 'route-stops', 'stops', 'overview', 'communes'];
+  const hitLayers = ['buses', 'bus-dots', 'route-stops', 'stops', 'overview', 'communes'];
   map.on('click', e => {
     const hit = layer => map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
-    const bus = hit('buses'); if (bus) return openBus(bus.properties.key);
+    const bus = hit('buses') || hit('bus-dots'); if (bus) return openBus(bus.properties.key);
     const rs = hit('route-stops') || hit('stops'); if (rs) return openStop(+rs.properties.si);
     const ov = hit('overview'); if (ov) return drawRoute(ov.properties.ri);
     const cm = hit('communes'); if (cm) return openCommune(cm.properties.i);
@@ -267,7 +275,7 @@ function frame() {
     a.last = p; a.cur = p;
     const c = [p[1], p[0]];
     const id = idOf(key);
-    feats.push({ type: 'Feature', id: id * 2, properties: { t: 'b', key, img: ensureBusImage(fl.body, fl.electric, v.real), hd: a.heading }, geometry: { type: 'Point', coordinates: c } });
+    feats.push({ type: 'Feature', id: id * 2, properties: { t: 'b', key, img: ensureBusImage(fl.body, fl.electric, v.real), hd: a.heading, c: '#' + route.color }, geometry: { type: 'Point', coordinates: c } });
     feats.push({ type: 'Feature', id: id * 2 + 1, properties: { t: 'l', key, img: ensureLabelImage(v.routeIdx), hd: 0 }, geometry: { type: 'Point', coordinates: c } });
   }
   state.map.getSource('buses').setData({ type: 'FeatureCollection', features: feats });

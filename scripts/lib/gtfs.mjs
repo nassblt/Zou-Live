@@ -73,9 +73,13 @@ export async function readZip(buf) {
   return { routes, stops, trips, stopTimes, calendar, calendarDates, shapes };
 }
 
+// Types GTFS de bus : 3 (bus), 200-299 (autocars), 700-799 (bus régionaux). Les trains (2, 100-199), trams et métros sont exclus.
+export function isBusType(t) { return t === 3 || (t >= 200 && t <= 299) || (t >= 700 && t <= 799); }
+
 // Normalise une source : routes, arrêts, formes, services et courses, sans index global.
 export function processSource(si, sourceName, T) {
-  const routes = T.routes.map(r => ({
+  const busRouteIds = new Set(T.routes.filter(r => isBusType(+r.route_type || 3)).map(r => r.route_id));
+  const routes = T.routes.filter(r => busRouteIds.has(r.route_id)).map(r => ({
     id: r.route_id, short: r.route_short_name || r.route_long_name || '?', long: r.route_long_name || r.route_short_name || '',
     color: normColor(r.route_color, '1F6FEB'), text: normColor(r.route_text_color, 'FFFFFF'), type: +r.route_type || 3
   }));
@@ -114,6 +118,7 @@ export function processSource(si, sourceName, T) {
   }
   const trips = [];
   for (const t of T.trips) {
+    if (!busRouteIds.has(t.route_id)) continue;
     const rows = byTrip.get(t.trip_id);
     if (!rows || rows.length < 2) continue;
     rows.sort((a, b) => (+a.stop_sequence) - (+b.stop_sequence));
@@ -132,5 +137,8 @@ export function processSource(si, sourceName, T) {
       dir: +t.direction_id || 0, shapeId: t.shape_id || null, stopIds, seq, arr, dep
     });
   }
+  // Arrêts desservis uniquement par des trains : retirés (ils feraient apparaître des communes sans bus)
+  const served = new Set(trips.flatMap(t => t.stopIds));
+  for (const id of [...stops.keys()]) if (!served.has(id)) stops.delete(id);
   return { si, name: sourceName, routes, stops, shapes, services, trips, maxEnd };
 }
