@@ -614,9 +614,11 @@ function renderPlans() {
   const dur = o => fmtDur(o.arriveMs - o.departMs);
   const busWord = o => (o.buses > 1 ? o.buses + ' bus' : '1 bus');
   // Résumé (formulaire réduit)
+  const mini = $('trip').classList.contains('mini');
   $('tripSum').innerHTML = `<div class="sumRoute">${esc(meta.from || '')} → ${esc(meta.to || '')}</div>` +
     `<div class="muted">${hhmm(p.departMs)} → ${hhmm(p.arriveMs)} · ${dur(p)} · ${busWord(p)}</div>` +
-    `<div class="sumAct"><button type="button" class="linkbtn" data-act="edit">Modifier</button><button type="button" class="linkbtn" data-act="mini">${$('trip').classList.contains('mini') ? 'Détails' : 'Réduire'}</button></div>`;
+    (mini ? `<div class="muted sumHint">Cliquez ici pour voir le détail</div>` : '') +
+    `<button type="button" class="editBtn" data-act="edit">Modifier</button>`;
   $('tripSum').hidden = !$('tripForm').hidden;
   // Options
   const opts = list.map((o, k) => {
@@ -668,11 +670,18 @@ $('tripRes').addEventListener('click', e => {
   const b = e.target.closest('[data-plan]');
   if (b) showPlan(+b.dataset.plan);
 });
+// Clic sur le résumé : affiche le détail ; bouton Modifier : rouvre le formulaire
 $('tripSum').addEventListener('click', e => {
-  const b = e.target.closest('[data-act]');
-  if (!b) return;
-  if (b.dataset.act === 'edit') setFormOpen(true);
-  if (b.dataset.act === 'mini') { const el = $('trip'); el.classList.toggle('mini'); renderPlans(); }
+  if (e.target.closest('[data-act="edit"]')) return setFormOpen(true);
+  if ($('trip').classList.contains('mini')) { $('trip').classList.remove('mini'); renderPlans(); }
+});
+// Un clic en dehors du panneau le réduit au résumé, la carte reste visible avec le tracé
+document.addEventListener('pointerdown', e => {
+  const el = $('trip');
+  if (!el.classList.contains('show') || el.classList.contains('mini') || !state.plans) return;
+  if (el.contains(e.target) || (e.target.closest && e.target.closest('#tripBtn'))) return;
+  el.classList.add('mini');
+  renderPlans();
 });
 
 (async function boot() {

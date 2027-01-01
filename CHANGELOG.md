@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.1
+- Itinéraire : le bouton « Réduire » est supprimé. Un clic en dehors du panneau le réduit au résumé, et le tracé reste affiché sur la carte. Un clic sur le résumé rouvre le détail.
+- Bouton « Modifier » agrandi (pleine largeur, plus lisible).
+
 ## 2.10.0
 - Itinéraire : le bus est tracé sur sa vraie route (forme GTFS de la course, coupée entre la montée et la descente), et non plus en segments droits entre arrêts.
 - Carte : fond de carte en plan (rues, noms, parcs, OpenFreeMap, sans clé). Bouton « Satellite » pour basculer. Repli sur un fond uni si le plan n'est pas accessible.
