@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0
+- Mouvement des bus calculé sur le tracé de la route à chaque image : plus de trajet en ligne droite à travers les virages.
+- Silhouettes proportionnées fixées (taille fixe, pas d'étirement).
+- Quatre types de véhicules : midibus, autocar, bus articulé, autocar à étage.
+- Lignes électriques sourcées : 600 (bus articulés Transdev), 630 (autocars à étage BYD, modèle probable), 620 et 653 (midibus, modèle probable), 902, 905, 910, 922 (Iveco Crossway Elec).
+
 ## 2.1.0
 - Carte en vue satellite, avec les noms de lieux affichés par-dessus.
 - Toutes les lignes ZOU! visibles en permanence (tracé coloré avec liseré blanc), cliquables.

@@ -1,6 +1,6 @@
 // Interface : carte plein écran, communes cliquables, bus animés, panneau d'information.
 import { fleetOf } from './fleet.mjs';
-import { createModel, applyRT, computeVehicles, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm } from './core.mjs';
+import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm } from './core.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -85,26 +85,36 @@ function syncStops() {
   if (show && !state.map.hasLayer(state.stopLayer)) state.stopLayer.addTo(state.map);
   if (!show && state.map.hasLayer(state.stopLayer)) state.map.removeLayer(state.stopLayer);
 }
-// Silhouette SVG proportionnée au modèle (midibus ou autocar), vue de profil, avec éclair si électrique
+// Silhouettes SVG proportionnées aux modèles (vue de profil) ; éclair vert si électrique
+function winRow(x0, x1, n, y, h) {
+  const span = (x1 - x0) / n; let out = '';
+  for (let i = 0; i < n; i++) out += `<rect x="${(x0 + i * span + 1).toFixed(1)}" y="${y}" width="${(span - 3).toFixed(1)}" height="${h}" rx="1.5" fill="#dbeafe"/>`;
+  return out;
+}
+function wheelsAt(xs, cy) { return xs.map(cx => `<circle cx="${cx}" cy="${cy}" r="5" fill="#111827" stroke="#fff" stroke-width="1.5"/>`).join(''); }
 function busSvg(body, electric) {
-  const midi = body === 'midi';
-  const x0 = midi ? 10 : 2, w = midi ? 80 : 96;
-  const wheels = midi ? [26, 72] : [22, 76];
-  const nWin = midi ? 4 : 6;
-  const wx0 = x0 + 6, wx1 = x0 + w - 16, span = (wx1 - wx0) / nWin;
-  let win = '';
-  for (let i = 0; i < nWin; i++) win += `<rect x="${(wx0 + i * span + 1).toFixed(1)}" y="9" width="${(span - 3).toFixed(1)}" height="10" rx="1.5" fill="#dbeafe"/>`;
-  const bx = x0 + w - 5, by = 3.5;
-  const bolt = electric ? `<circle cx="${bx}" cy="${by}" r="6" fill="#16a34a" stroke="#fff" stroke-width="1"/>
-    <path d="M${bx + 1} ${by - 4} L${bx - 2.5} ${by + 0.5} H${bx} L${bx - 1} ${by + 4} L${bx + 2.5} ${by - 0.5} H${bx} Z" fill="#fff"/>` : '';
-  return `<svg viewBox="0 0 100 40" width="60" height="24" xmlns="http://www.w3.org/2000/svg">
-    <rect x="${x0}" y="6" width="${w}" height="26" rx="${midi ? 3 : 4}" style="fill:var(--bus-bg)" stroke="#fff" stroke-width="1.5"/>
-    ${win}
-    <rect x="${x0 + w - 14}" y="9" width="10" height="12" rx="1.5" fill="#bfdbfe"/>
-    <rect x="${x0 + 3}" y="9" width="6" height="18" rx="1" fill="#e5e7eb"/>
-    ${wheels.map(cx => `<circle cx="${cx}" cy="33" r="5" fill="#111827" stroke="#fff" stroke-width="1.5"/>`).join('')}
-    ${bolt}
-  </svg>`;
+  const fill = 'style="fill:var(--bus-bg)" stroke="#fff" stroke-width="1.5"';
+  let shape;
+  if (body === 'artic') {
+    shape = `<rect x="1" y="6" width="46" height="26" rx="3" ${fill}/>
+      <rect x="47" y="10" width="6" height="18" fill="#374151"/>
+      <rect x="53" y="6" width="46" height="26" rx="3" ${fill}/>
+      ${winRow(4, 42, 4, 9, 10)}${winRow(56, 94, 5, 9, 10)}${wheelsAt([14, 70, 86], 33)}`;
+  } else if (body === 'double') {
+    shape = `<rect x="2" y="2" width="96" height="31" rx="4" ${fill}/>
+      ${winRow(6, 90, 8, 6, 8)}${winRow(6, 90, 8, 18, 9)}${wheelsAt([22, 78], 34)}`;
+  } else if (body === 'midi') {
+    shape = `<rect x="10" y="6" width="80" height="26" rx="3" ${fill}/>
+      ${winRow(16, 78, 4, 9, 10)}<rect x="80" y="9" width="8" height="12" rx="1.5" fill="#bfdbfe"/>
+      ${wheelsAt([26, 72], 33)}`;
+  } else {
+    shape = `<rect x="2" y="6" width="96" height="26" rx="4" ${fill}/>
+      ${winRow(8, 80, 6, 9, 10)}<rect x="86" y="9" width="10" height="12" rx="1.5" fill="#bfdbfe"/>
+      ${wheelsAt([22, 76], 33)}`;
+  }
+  const bolt = electric ? `<circle cx="94" cy="3.5" r="6" fill="#16a34a" stroke="#fff" stroke-width="1"/>
+    <path d="M95 -0.5 L91.5 4 H94 L93 7.5 L96.5 3 H94 Z" fill="#fff"/>` : '';
+  return `<svg viewBox="0 0 100 40" preserveAspectRatio="xMidYMid meet" width="60" height="24" xmlns="http://www.w3.org/2000/svg">${shape}${bolt}</svg>`;
 }
 function busIcon(route, real, fl) {
   const r = route || { short: '?', color: '1F6FEB', text: 'FFFFFF' };
@@ -128,11 +138,10 @@ function updateBuses() {
     if (!b) {
       const marker = L.marker(to, { icon: busIcon(route, v.real, fl), keyboard: false, zIndexOffset: v.real ? 500 : 0 })
         .on('click', e => { L.DomEvent.stopPropagation(e); openBus(v.key); }).addTo(state.busLayer);
-      b = { marker, from: to, to, t0: now, cur: to, real: v.real, routeIdx: v.routeIdx, fl, route, flip: false };
+      b = { marker, from: to, to, t0: now, cur: to, real: v.real, routeIdx: v.routeIdx, fl, route, flip: false, v };
       state.busMarkers.set(v.key, b);
     } else {
-      b.from = b.cur || b.to; b.to = to; b.t0 = now;
-      if (Math.abs(to[1] - b.from[1]) > 1e-6) b.flip = to[1] < b.from[1];
+      b.from = b.cur || b.to; b.to = to; b.t0 = now; b.v = v;
       if (b.real !== v.real) { b.real = v.real; b.marker.setIcon(busIcon(route, v.real, fl)); }
     }
   }
@@ -141,10 +150,18 @@ function updateBuses() {
 function renderFrame() {
   const now = Date.now();
   for (const b of state.busMarkers.values()) {
-    const f = Math.min(1, Math.max(0, (now - b.t0) / COMPUTE_MS));
-    b.cur = [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f];
+    let p = null;
+    // Véhicule estimé : position calculée sur le tracé de la route à cet instant (pas de raccourci à travers les virages)
+    if (b.v && !b.v.real && b.v.trip) p = vehicleLatLon(state.m, b.v, now);
+    if (p) b.cur = p;
+    else {
+      const f = Math.min(1, Math.max(0, (now - b.t0) / COMPUTE_MS));
+      b.cur = [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f];
+    }
     b.marker.setLatLng(b.cur);
     // Le véhicule regarde dans le sens de la marche (miroir si on roule vers l'ouest)
+    if (b.last && Math.abs(b.cur[1] - b.last[1]) > 1e-7) b.flip = b.cur[1] < b.last[1];
+    b.last = b.cur;
     const el = b.marker.getElement() && b.marker.getElement().querySelector('.bsvg');
     if (el && el.dataset.flip !== String(b.flip)) { el.style.transform = b.flip ? 'scaleX(-1)' : ''; el.dataset.flip = String(b.flip); }
   }

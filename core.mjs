@@ -207,6 +207,13 @@ function vehiclePoint(m, trip, pos) {
   return [a.lat + (b.lat - a.lat) * pos.f, a.lon + (b.lon - a.lon) * pos.f];
 }
 
+// Position estimée d'un véhicule à nowMs, sur le tracé de la route (null hors service)
+export function vehicleLatLon(m, v, nowMs) {
+  if (!v.trip) return null;
+  const pos = tripPosition(m, v.trip, v.base, nowMs, v.d);
+  return pos ? vehiclePoint(m, v.trip, pos) : null;
+}
+
 // Tous les bus en service à nowMs : position GPS si fraîche, sinon position estimée.
 export function computeVehicles(m, nowMs) {
   const out = [], today = ymdOf(nowMs), used = new Set();
