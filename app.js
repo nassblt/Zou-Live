@@ -1,17 +1,19 @@
-// Interface : carte plein écran, communes cliquables, bus animés, panneau d'information.
+// Interface : carte 3D (MapLibre), bus posés sur la route et orientés selon leur cap,
+// communes cliquables, mode « suivre ce bus » depuis l'arrière, panneau d'information.
 import { fleetOf } from './fleet.mjs';
-import { busSvg } from './busart.mjs';
+import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
 import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm } from './core.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const COMPUTE_MS = 2000;
+const COMPUTE_MS = 2000, FRAME_MS = 100, AHEAD_MS = 1500;
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const EMPTY = { type: 'FeatureCollection', features: [] };
 
 const state = {
-  m: null, geo: null, map: null,
-  communeLayer: null, stopLayer: null, routeLayer: null, busLayer: null,
-  busMarkers: new Map(), vehicles: [], vehById: new Map(),
-  panel: null, rtUpdated: 0, rtErr: null, communeHi: null
+  m: null, geo: null, map: null, ready: false,
+  vehicles: [], vehById: new Map(), anim: new Map(), ids: new Map(), nextId: 1,
+  panel: null, rtUpdated: 0, rtErr: null, follow: null
 };
 
 async function getJSON(url) {
@@ -27,139 +29,258 @@ async function loadRT() {
   } catch (e) { state.rtErr = e.message; }
 }
 
-// ---------- Carte ----------
-function initMap() {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  state.map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([43.75, 5.9], 9);
-  L.control.zoom({ position: 'bottomright' }).addTo(state.map);
-  // Vue satellite (Esri) avec les noms de lieux par-dessus
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar · Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder'
-  }).addTo(state.map);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 19, pane: 'overlayPane'
-  }).addTo(state.map);
-  state.routeLayer = L.featureGroup().addTo(state.map);
-  state.busLayer = L.layerGroup().addTo(state.map);
-  state.stopLayer = L.layerGroup();
-  state.communeLayer = L.geoJSON(state.geo, {
-    // Zone cliquable invisible : pas de contour, pas de remplissage, pas de survol
-    style: () => ({ stroke: false, fillColor: '#000', fillOpacity: 0, interactive: true }),
-    onEachFeature: (f, layer) => {
-      layer.on({ click: () => openCommune(f.properties.i, layer) });
-    }
-  }).addTo(state.map);
-  state.overviewLayer = L.layerGroup().addTo(state.map);
-  buildOverview();
-  state.map.fitBounds(state.communeLayer.getBounds(), { padding: [20, 20] });
-  state.map.on('zoomend', syncStops);
-  buildStops();
+// ---------- Géométrie ----------
+const ll = p => [p[1], p[0]];                      // [lat, lon] -> [lon, lat] (GeoJSON)
+function lineFeature(pts, props) {
+  return { type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: pts.map(ll) } };
 }
-// Toutes les lignes ZOU! visibles en permanence (tracé coloré avec liseré blanc)
-function buildOverview() {
-  const m = state.m;
-  state.overviewLayer.clearLayers();
-  const seen = new Set();
+function bboxOf(geo) {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  const eat = c => { if (typeof c[0] === 'number') { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(eat); };
+  for (const f of geo.features) eat(f.geometry.coordinates);
+  return [[w, s], [e, n]];
+}
+function bearingDeg(a, b) { // a, b = [lat, lon]
+  const p1 = a[0] * Math.PI / 180, p2 = b[0] * Math.PI / 180, dl = (b[1] - a[1]) * Math.PI / 180;
+  const y = Math.sin(dl) * Math.cos(p2), x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function turnTo(h, target, k) { const d = ((target - h + 540) % 360) - 180; return (h + d * k + 360) % 360; }
+function moved(a, b) { return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 1e-7; }
+const clamp01 = x => Math.min(1, Math.max(0, x));
+
+// ---------- Données de carte ----------
+function overviewData() {
+  const m = state.m, feats = [], seen = new Set();
   m.routes.forEach((route, ri) => {
     for (const t of (m.routeTrips[ri] || [])) {
       if (t.shapeIdx < 0 || seen.has(ri + ':' + t.shapeIdx)) continue;
       seen.add(ri + ':' + t.shapeIdx);
-      const pts = m.shapes[t.shapeIdx];
-      L.polyline(pts, { color: '#ffffff', weight: 5, opacity: 0.6, interactive: false }).addTo(state.overviewLayer);
-      L.polyline(pts, { color: '#' + route.color, weight: 3, opacity: 0.95 })
-        .on('click', e => { L.DomEvent.stopPropagation(e); drawRoute(ri); })
-        .addTo(state.overviewLayer);
+      feats.push(lineFeature(m.shapes[t.shapeIdx], { ri, c: '#' + route.color }));
+    }
+  });
+  return { type: 'FeatureCollection', features: feats };
+}
+function stopsData() {
+  const m = state.m, feats = [];
+  m.stops.forEach(s => {
+    if (!m.stopTrips[s.i].length) return;
+    feats.push({ type: 'Feature', properties: { si: s.i, name: s.name }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } });
+  });
+  return { type: 'FeatureCollection', features: feats };
+}
+
+// Sprites générés à la demande : un par type de bus (et électrique / GPS), un par ligne pour l'étiquette
+function ensureBusImage(body, electric, real) {
+  const id = `bus-${body}-${electric ? 'e' : 'c'}-${real ? 'g' : 'x'}`;
+  if (!state.map.hasImage(id)) {
+    const { w, h } = topSpriteSize(body);
+    const cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2;
+    const ctx = cv.getContext('2d');
+    drawTopSprite(ctx, body, electric, real);
+    state.map.addImage(id, ctx.getImageData(0, 0, cv.width, cv.height), { pixelRatio: 2 });
+  }
+  return id;
+}
+function ensureLabelImage(ri) {
+  const id = `lbl-${ri}`;
+  if (!state.map.hasImage(id)) {
+    const r = state.m.routes[ri];
+    const cv = document.createElement('canvas'); cv.width = 88; cv.height = 36;
+    const ctx = cv.getContext('2d');
+    drawLabelSprite(ctx, r.short, '#' + r.color, '#' + r.text);
+    state.map.addImage(id, ctx.getImageData(0, 0, cv.width, cv.height), { pixelRatio: 2 });
+  }
+  return id;
+}
+
+// ---------- Carte ----------
+function initMap() {
+  const q = new URLSearchParams(location.search);
+  const style = {
+    version: 8,
+    sources: {
+      satellite: { type: 'raster', tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar · Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder' },
+      places: { type: 'raster', tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19 }
+    },
+    layers: [
+      { id: 'fond', type: 'background', paint: { 'background-color': '#0f172a' } },
+      { id: 'satellite', type: 'raster', source: 'satellite' },
+      { id: 'places', type: 'raster', source: 'places' }
+    ]
+  };
+  // Vue initiale : lien direct (?lat&lng&zoom&pitch&bearing) ou étendue du réseau
+  const start = q.get('lat') && q.get('lng')
+    ? { center: [+q.get('lng'), +q.get('lat')], zoom: +(q.get('zoom') || 17) }
+    : { bounds: bboxOf(state.geo), fitBoundsOptions: { padding: 24 } };
+  const map = new maplibregl.Map({
+    container: 'map', style, ...start,
+    pitch: +(q.get('pitch') || 0), bearing: +(q.get('bearing') || 0), maxPitch: 75,
+    attributionControl: { compact: true }
+  });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+  state.map = map;
+  map.on('error', e => console.error('carte :', e && e.error ? e.error.message : e));
+  map.on('styleimagemissing', e => console.error('image absente :', e.id));
+  map.on('load', () => {
+    setupLayers();
+    bindMapEvents();
+    state.ready = true;
+  });
+}
+function setupLayers() {
+  const map = state.map;
+  map.addSource('communes', { type: 'geojson', data: state.geo });
+  map.addSource('commune-hi', { type: 'geojson', data: EMPTY });
+  map.addSource('overview', { type: 'geojson', data: overviewData() });
+  map.addSource('stops', { type: 'geojson', data: stopsData() });
+  map.addSource('route-hi', { type: 'geojson', data: EMPTY });
+  map.addSource('route-stops', { type: 'geojson', data: EMPTY });
+  map.addSource('buses', { type: 'geojson', data: EMPTY });
+  const round = { 'line-join': 'round', 'line-cap': 'round' };
+
+  map.addLayer({ id: 'communes', type: 'fill', source: 'communes', paint: { 'fill-color': '#000000', 'fill-opacity': 0.01 } });
+  map.addLayer({ id: 'commune-hi', type: 'fill', source: 'commune-hi', paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.14 } });
+  map.addLayer({ id: 'overview-casing', type: 'line', source: 'overview', layout: round, paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.6 } });
+  map.addLayer({ id: 'overview', type: 'line', source: 'overview', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 3, 'line-opacity': 0.95 } });
+  map.addLayer({ id: 'route-hi', type: 'line', source: 'route-hi', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
+  map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
+  map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
+  // Bus : sprite de dessus posé sur la chaussée (pitch « map »), tourné selon le cap
+  map.addLayer({
+    id: 'buses', type: 'symbol', source: 'buses', filter: ['==', ['get', 't'], 'b'],
+    layout: {
+      'icon-image': ['get', 'img'],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.07, 13, 0.16, 15, 0.3, 17, 0.5, 19, 0.9],
+      'icon-rotate': ['get', 'hd'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
+      'icon-allow-overlap': true, 'icon-ignore-placement': true
+    }
+  });
+  // Étiquette de ligne, lisible et toujours droite, sous le bus
+  map.addLayer({
+    id: 'bus-labels', type: 'symbol', source: 'buses', filter: ['==', ['get', 't'], 'l'], minzoom: 12,
+    layout: {
+      'icon-image': ['get', 'img'], 'icon-size': 1, 'icon-anchor': 'top',
+      'icon-offset': [0, 16],
+      'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport',
+      'icon-allow-overlap': true, 'icon-ignore-placement': true
     }
   });
 }
-function buildStops() {
-  state.stopLayer.clearLayers();
-  state.m.stops.forEach(s => {
-    if (!state.m.stopTrips[s.i].length) return;
-    L.circleMarker([s.lat, s.lon], { radius: 3.5, color: '#1f2937', weight: 1, fillColor: '#fff', fillOpacity: 1 })
-      .on('click', e => { L.DomEvent.stopPropagation(e); openStop(s.i); }).addTo(state.stopLayer);
+function bindMapEvents() {
+  const map = state.map;
+  const hitLayers = ['buses', 'route-stops', 'stops', 'overview', 'communes'];
+  map.on('click', e => {
+    const hit = layer => map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
+    const bus = hit('buses'); if (bus) return openBus(bus.properties.key);
+    const rs = hit('route-stops') || hit('stops'); if (rs) return openStop(+rs.properties.si);
+    const ov = hit('overview'); if (ov) return drawRoute(ov.properties.ri);
+    const cm = hit('communes'); if (cm) return openCommune(cm.properties.i);
   });
-  syncStops();
-}
-function syncStops() {
-  const show = state.map.getZoom() >= 13;
-  if (show && !state.map.hasLayer(state.stopLayer)) state.stopLayer.addTo(state.map);
-  if (!show && state.map.hasLayer(state.stopLayer)) state.map.removeLayer(state.stopLayer);
-}
-function busIcon(route, real, fl) {
-  const r = route || { short: '?', color: '1F6FEB', text: 'FFFFFF' };
-  const bg = '#' + r.color;
-  return L.divIcon({
-    className: 'busw', iconSize: [80, 50], iconAnchor: [40, 25],
-    html: `<div style="display:flex;flex-direction:column;align-items:center">
-      <div class="bsvg">${busSvg(fl.body, bg, fl.electric)}</div>
-      <span style="margin-top:2px;font-size:11px;font-weight:800;line-height:1;padding:2px 6px;border-radius:5px;background:${bg};color:#${r.text};border:1px solid rgba(255,255,255,.9)">${esc(r.short)}</span>
-    </div>`
+  map.on('mousemove', e => {
+    const any = map.queryRenderedFeatures(e.point, { layers: hitLayers.filter(l => map.getLayer(l)) });
+    map.getCanvas().style.cursor = any.length ? 'pointer' : '';
   });
+  // Un glisser de l'utilisateur arrête le suivi ; les déplacements automatiques ne le font pas
+  map.on('dragstart', e => { if (e.originalEvent && state.follow) stopFollow(); });
+  map.on('move', syncViewControls);
+  $('pitch').addEventListener('input', () => map.setPitch(+$('pitch').value));
+  $('bearing').addEventListener('input', () => map.setBearing(+$('bearing').value));
+  $('flat').addEventListener('click', () => map.easeTo({ bearing: 0, pitch: 0, duration: 500 }));
 }
+function syncViewControls() {
+  if (!state.map) return;
+  $('pitch').value = Math.round(state.map.getPitch());
+  $('bearing').value = Math.round(((state.map.getBearing() % 360) + 360) % 360);
+}
+
+// Dessin de la ligne sélectionnée (tracé en couleur et arrêts)
+function drawRoute(ri) {
+  if (ri === null || ri === undefined) {
+    state.map.getSource('route-hi').setData(EMPTY);
+    state.map.getSource('route-stops').setData(EMPTY);
+    return;
+  }
+  const m = state.m, route = m.routes[ri];
+  const shapes = new Set(); let rep = null;
+  for (const t of (m.routeTrips[ri] || [])) { if (t.shapeIdx >= 0) shapes.add(t.shapeIdx); if (!rep || t.st.length > rep.st.length) rep = t; }
+  const lines = [...shapes].map(sh => lineFeature(m.shapes[sh], { c: '#' + route.color }));
+  const stops = rep ? rep.st.map(si => ({ type: 'Feature', properties: { si, name: m.stops[si].name }, geometry: { type: 'Point', coordinates: [m.stops[si].lon, m.stops[si].lat] } })) : [];
+  state.map.getSource('route-hi').setData({ type: 'FeatureCollection', features: lines });
+  state.map.getSource('route-stops').setData({ type: 'FeatureCollection', features: stops });
+  const pts = lines.flatMap(f => f.geometry.coordinates);
+  if (pts.length) {
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    for (const [x, y] of pts) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
+    state.map.fitBounds([[w, s], [e, n]], { padding: 70, maxZoom: 14, duration: 600 });
+  }
+}
+function setHi(c) {
+  const feat = c === null || c === undefined ? null : state.geo.features.find(f => f.properties.i === c);
+  state.map.getSource('commune-hi').setData(feat ? { type: 'FeatureCollection', features: [feat] } : EMPTY);
+}
+
+// ---------- Vue : bus suivi depuis l'arrière ----------
+function toggleFollow(key) {
+  if (state.follow === key) return stopFollow();
+  state.follow = key;
+  state.map.easeTo({ pitch: 62, zoom: 17, duration: 700 });
+  renderPanel();
+}
+function stopFollow() {
+  state.follow = null;
+  if (state.panel && state.panel.type === 'bus') renderPanel();
+}
+
+// ---------- Animation des bus (chaque image) ----------
 function updateBuses() {
   const now = Date.now(), seen = new Set();
   for (const v of state.vehicles) {
     seen.add(v.key);
-    const route = state.m.routes[v.routeIdx];
-    const fl = fleetOf(route && route.short);
     const to = [v.lat, v.lon];
-    let b = state.busMarkers.get(v.key);
-    if (!b) {
-      const marker = L.marker(to, { icon: busIcon(route, v.real, fl), keyboard: false, zIndexOffset: v.real ? 500 : 0 })
-        .on('click', e => { L.DomEvent.stopPropagation(e); openBus(v.key); }).addTo(state.busLayer);
-      b = { marker, from: to, to, t0: now, cur: to, real: v.real, routeIdx: v.routeIdx, fl, route, flip: false, v };
-      state.busMarkers.set(v.key, b);
-    } else {
-      b.from = b.cur || b.to; b.to = to; b.t0 = now; b.v = v;
-      if (b.real !== v.real) { b.real = v.real; b.marker.setIcon(busIcon(route, v.real, fl)); }
-    }
+    let a = state.anim.get(v.key);
+    if (!a) { a = { from: to, to, t0: now, cur: to, heading: 0, fresh: true, last: null, v }; state.anim.set(v.key, a); }
+    else { a.from = a.cur || a.to; a.to = to; a.t0 = now; a.v = v; }
   }
-  for (const [k, b] of state.busMarkers) if (!seen.has(k)) { state.busLayer.removeLayer(b.marker); state.busMarkers.delete(k); }
+  for (const k of state.anim.keys()) if (!seen.has(k)) { state.anim.delete(k); state.ids.delete(k); }
 }
-function renderFrame() {
-  const now = Date.now();
-  for (const b of state.busMarkers.values()) {
-    let p = null;
-    // Véhicule estimé : position calculée sur le tracé de la route à cet instant (pas de raccourci à travers les virages)
-    if (b.v && !b.v.real && b.v.trip) p = vehicleLatLon(state.m, b.v, now);
-    if (p) b.cur = p;
-    else {
-      const f = Math.min(1, Math.max(0, (now - b.t0) / COMPUTE_MS));
-      b.cur = [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f];
-    }
-    b.marker.setLatLng(b.cur);
-    // Le véhicule regarde dans le sens de la marche (miroir si on roule vers l'ouest)
-    if (b.last && Math.abs(b.cur[1] - b.last[1]) > 1e-7) b.flip = b.cur[1] < b.last[1];
-    b.last = b.cur;
-    const el = b.marker.getElement() && b.marker.getElement().querySelector('.bsvg');
-    if (el && el.dataset.flip !== String(b.flip)) { el.style.transform = b.flip ? 'scaleX(-1)' : ''; el.dataset.flip = String(b.flip); }
-  }
+// Identifiant numérique stable par véhicule
+function idOf(key) {
+  if (!state.ids.has(key)) state.ids.set(key, state.nextId++);
+  return state.ids.get(key);
 }
-function drawRoute(ri) {
-  state.routeLayer.clearLayers();
-  if (ri === null || ri === undefined) return;
-  const m = state.m, route = m.routes[ri];
-  const shapes = new Set(), trips = m.routeTrips[ri];
-  let rep = null;
-  for (const t of trips) { if (t.shapeIdx >= 0) shapes.add(t.shapeIdx); if (!rep || t.st.length > rep.st.length) rep = t; }
-  for (const sh of shapes) L.polyline(m.shapes[sh], { color: '#' + route.color, weight: 5, opacity: 0.85 }).addTo(state.routeLayer);
-  if (rep) for (const si of rep.st) {
-    const s = m.stops[si];
-    L.circleMarker([s.lat, s.lon], { radius: 4.5, color: '#1f2937', weight: 1.5, fillColor: '#fff', fillOpacity: 1 })
-      .on('click', e => { L.DomEvent.stopPropagation(e); openStop(si); }).bindTooltip(esc(s.name)).addTo(state.routeLayer);
+function frame() {
+  if (!state.ready) return;
+  const now = Date.now(), feats = [];
+  for (const [key, a] of state.anim) {
+    const v = a.v, route = state.m.routes[v.routeIdx];
+    const fl = fleetOf(route && route.short);
+    const scripted = !v.real && v.trip;
+    // Position : estimée sur le tracé de la route à cet instant, ou GPS interpolé entre deux mesures
+    let p = scripted ? vehicleLatLon(state.m, v, now) : null;
+    if (!p) { const f = clamp01((now - a.t0) / COMPUTE_MS); p = [a.from[0] + (a.to[0] - a.from[0]) * f, a.from[1] + (a.to[1] - a.from[1]) * f]; }
+    // Cap : direction du tracé un peu plus loin, ou déplacement réel pour le GPS
+    let target = null;
+    if (scripted) { const ahead = vehicleLatLon(state.m, v, now + AHEAD_MS); if (ahead && moved(p, ahead)) target = bearingDeg(p, ahead); }
+    else if (a.last && moved(a.last, p)) target = bearingDeg(a.last, p);
+    if (target !== null) { a.heading = a.fresh ? target : turnTo(a.heading, target, 0.3); a.fresh = false; }
+    a.last = p; a.cur = p;
+    const c = [p[1], p[0]];
+    const id = idOf(key);
+    feats.push({ type: 'Feature', id: id * 2, properties: { t: 'b', key, img: ensureBusImage(fl.body, fl.electric, v.real), hd: a.heading }, geometry: { type: 'Point', coordinates: c } });
+    feats.push({ type: 'Feature', id: id * 2 + 1, properties: { t: 'l', key, img: ensureLabelImage(v.routeIdx), hd: 0 }, geometry: { type: 'Point', coordinates: c } });
   }
-  if (state.routeLayer.getLayers().length) state.map.fitBounds(state.routeLayer.getBounds(), { padding: [60, 60], maxZoom: 14 });
+  state.map.getSource('buses').setData({ type: 'FeatureCollection', features: feats });
+  if (state.follow) {
+    const a = state.anim.get(state.follow);
+    if (!a) { state.follow = null; if (state.panel && state.panel.type === 'bus') renderPanel(); }
+    else state.map.jumpTo({ center: [a.cur[1], a.cur[0]], bearing: a.heading, pitch: Math.max(state.map.getPitch(), 62), zoom: Math.max(state.map.getZoom(), 17) });
+  }
 }
 
 // ---------- Panneau ----------
-function setHi(layer) {
-  if (state.communeHi && state.communeHi !== layer) state.communeLayer.resetStyle(state.communeHi);
-  state.communeHi = layer;
-  if (layer) layer.setStyle({ fillOpacity: 0.07 });
-}
-function openCommune(c, layer) {
-  setHi(layer);
+function openCommune(c) {
+  setHi(c);
   drawRoute(null);
   state.panel = { type: 'commune', c };
   renderPanel(); $('panel').classList.add('show');
@@ -173,7 +294,7 @@ function openStop(si) {
   renderPanel(); $('panel').classList.add('show');
 }
 function closePanel() {
-  state.panel = null; setHi(null); drawRoute(null);
+  state.panel = null; setHi(null); drawRoute(null); stopFollow();
   $('panel').classList.remove('show');
 }
 function delayTxt(delay, live = true) {
@@ -202,7 +323,7 @@ function renderPanel() {
     }).join('');
     const depRows = deps.slice(0, 40).map(d => {
       const r = m.routes[d.trip.r];
-      return `<li>${`<span class="t">${hhmm(d.t)}</span>`}${badge(r)}<span class="grow">${esc(m.stops[d.si].name)}</span>${delayTxt(d.delay, d.live)}</li>`;
+      return `<li><span class="t">${hhmm(d.t)}</span>${badge(r)}<span class="grow">${esc(m.stops[d.si].name)}</span>${delayTxt(d.delay, d.live)}</li>`;
     }).join('');
     const alertRows = alerts.map(a => `<li class="alert"><b>${esc(a.header || 'Information trafic')}</b>${a.desc ? `<br><span class="muted small">${esc(a.desc)}</span>` : ''}</li>`).join('');
     html = `
@@ -229,11 +350,17 @@ function renderPanel() {
         }
         next = `<h4>Prochains arrêts</h4><ul class="list">${rows.join('')}</ul>`;
       }
+      const following = state.follow === p.key;
       html = `
         <div class="head">${badge(r)}<h3>${esc(v.trip ? v.trip.headsign : r.long)}</h3></div>
         <div class="muted">${esc(r.long)}</div>
-        <div class="small" style="margin-top:4px">Véhicule : <b>${esc(fl.name)}</b>${fl.electric ? ' · <span style="color:#16a34a;font-weight:700">électrique</span>' : ''}<br><span class="muted">${esc(fl.note)}</span></div>
+        <div class="sides">
+          <figure>${busSideSvg(fl.body, 'droit', fl.electric)}<figcaption class="muted small">Côté droit, porte avant</figcaption></figure>
+          <figure>${busSideSvg(fl.body, 'gauche', fl.electric)}<figcaption class="muted small">Côté gauche</figcaption></figure>
+        </div>
+        <div class="small">Véhicule : <b>${esc(fl.name)}</b>${fl.electric ? ' · <span style="color:#16a34a;font-weight:700">électrique</span>' : ''}<br><span class="muted">${esc(fl.note)}</span></div>
         <div style="margin-top:6px">${delayTxt(v.delay || 0, !!v.trip)} · <span class="muted">${v.real ? 'Position GPS (flux communautaire)' : 'Position estimée à partir de l’horaire et du retard'}</span></div>
+        <button class="pbtn" data-follow="${esc(p.key)}">${following ? 'Arrêter de suivre' : 'Suivre ce bus depuis l’arrière'}</button>
         ${next}`;
     }
   } else if (p.type === 'stop') {
@@ -246,8 +373,10 @@ function renderPanel() {
   }
   $('panelBody').innerHTML = html;
 }
-// Clics dans le panneau : lignes, bus
+// Clics dans le panneau : suivi, lignes, bus
 $('panelBody').addEventListener('click', e => {
+  const f = e.target.closest('[data-follow]');
+  if (f) { toggleFollow(f.dataset.follow); return; }
   const bus = e.target.closest('[data-bus]');
   if (bus) { openBus(bus.dataset.bus); return; }
   const line = e.target.closest('[data-route]');
@@ -290,6 +419,6 @@ $('panelClose').addEventListener('click', closePanel);
   $('loading').classList.add('hide');
   computeAndUpdate();
   setInterval(computeAndUpdate, COMPUTE_MS);
-  setInterval(renderFrame, 100);
+  setInterval(frame, FRAME_MS);
   setInterval(loadRT, 60 * 1000);
 })();

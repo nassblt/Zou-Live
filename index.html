@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ZOU! Live</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<script src="vendor/maplibre-gl.js"></script>
 <style>
 :root{--bg:#f4f5f8;--card:#ffffff;--tx:#14171f;--mut:#5b6474;--acc:#1f6feb;--ok:#127a4f;--late:#c62828;--line:#0000001a;--sh:0 4px 18px #0002}
 @media (prefers-color-scheme: dark){:root{--bg:#14171d;--card:#1d212a;--tx:#eef0f5;--mut:#9aa3b5;--acc:#5aa9ff;--ok:#3ecf8e;--late:#ff6b6b;--line:#ffffff1f;--sh:0 4px 18px #0008}}
@@ -41,7 +41,11 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 .badge{display:inline-block;min-width:34px;padding:3px 6px;border-radius:7px;text-align:center;font-weight:800;font-size:12px;white-space:nowrap;color:#fff}
 .bus{display:inline-block;min-width:34px;padding:2px 6px;border-radius:7px;text-align:center;font-weight:800;font-size:12px;white-space:nowrap;border:2px solid #fff;box-shadow:0 2px 6px #0005;transform:translate(-50%,-50%)}
 .bus.est{opacity:.72;border-style:dashed}
-.busw{background:none;border:0}.busw .bsvg{width:72px;height:29px}.busw .bsvg svg{display:block;width:72px;height:29px;max-width:none;max-height:none;overflow:visible}
+.sides{display:flex;gap:10px;margin:8px 0 4px}.sides figure{flex:1;margin:0;min-width:0}.sides svg{display:block;width:100%;height:auto}.sides figcaption{text-align:center}
+.pbtn{margin-top:10px;border:0;background:var(--acc);color:#fff;font-weight:700;padding:9px 14px;border-radius:10px;cursor:pointer}
+#view{right:12px;top:calc(12px + env(safe-area-inset-top));padding:9px 12px;font-size:12px;color:var(--mut);width:200px}
+#view label{display:block;margin-top:6px}#view input{width:100%}
+#view button{margin-top:8px;border:0;background:var(--bg);color:var(--tx);padding:6px 10px;border-radius:8px;cursor:pointer;font-size:12px}
 .muted{color:var(--mut)}
 .small{font-size:12px}
 .late{color:var(--late);font-weight:700}
@@ -51,8 +55,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 #loading.hide{display:none}
 .spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc);animation:rot 1s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
-.leaflet-control-attribution{font-size:10px!important}
-@media (max-width:600px){#legend{display:none}}
+@media (max-width:600px){#legend{display:none}#view{width:170px}}
 </style>
 </head>
 <body>
@@ -63,10 +66,17 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <span id="live" class="live"><span class="dot off" id="dot"></span><span id="liveTxt">Chargement…</span></span>
 </div>
 
+<div id="view" class="float">
+  <div><b>Vue</b></div>
+  <label>Inclinaison <span class="muted">0 à plat, 75 en perspective</span><input type="range" id="pitch" min="0" max="75" step="1" value="0"></label>
+  <label>Rotation <input type="range" id="bearing" min="0" max="359" step="1" value="0"></label>
+  <button id="flat" type="button">Nord et vue à plat</button>
+</div>
+
 <div id="legend" class="float">
-  <div>Cliquez sur une commune pour voir les bus qui y passent.</div>
-  <div class="k"><span class="bus real" style="position:static;transform:none;background:#1f6feb;color:#fff">12</span> position GPS</div>
-  <div class="k"><span class="bus est" style="position:static;transform:none;background:#1f6feb;color:#fff">12</span> position estimée</div>
+  <div>Cliquez une commune pour voir les bus qui y passent, ou un bus pour le suivre depuis l’arrière.</div>
+  <div class="k"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#fff;border:1px solid #1f2937"></span> point blanc sur le toit : position GPS</div>
+  <div class="k"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#16a34a;border:1px solid #fff"></span> pastille verte : véhicule électrique</div>
 </div>
 
 <div id="banner" class="float"></div>

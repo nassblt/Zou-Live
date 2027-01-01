@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+- Carte 3D : inclinaison et rotation réglables (panneau « Vue » et molette), bouton « Nord et vue à plat ».
+- Bouton « Suivre ce bus depuis l'arrière » dans la fiche d'un bus : la caméra suit le bus et tourne avec son cap.
+- Bus dessinés en vue de dessus, posés sur la chaussée et orientés selon leur sens de marche (plus de silhouettes de côté).
+- Fiche bus : vues des deux flancs (côté droit avec la porte avant, côté gauche).
+- Numéro de ligne affiché sous chaque bus sur la carte.
+- Correctif : les étiquettes de ligne n'apparaissaient pas (propriété `icon-offset` invalide pour MapLibre).
+- Mise à jour de l'affichage à 10 images par seconde pour un déplacement plus fluide.
+
 ## 2.3.0
 - Bus redessinés : formes pleines et opaques, ombre au sol, vitres, roues, phares, éclair vert pour l'électrique.
 - Plus de transparence sur les bus estimés (c'était l'effet « plastique à moitié transparent »).
