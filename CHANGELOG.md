@@ -1,0 +1,14 @@
+# Changelog
+
+## 2.1.0
+- Carte en vue satellite, avec les noms de lieux affichés par-dessus.
+- Toutes les lignes ZOU! visibles en permanence (tracé coloré avec liseré blanc), cliquables.
+- Communes invisibles mais cliquables : plus de contours bleus partout.
+- Bus représentés par une silhouette proportionnée à leur modèle (midibus ou autocar), orientée dans le sens de la marche.
+- Éclair vert et mention « électrique » pour les lignes dont une source publique précise la flotte électrique (902, 905, 910, 922, 620, 653).
+- Bus à l'arrêt pendant sa durée d'arrêt réelle, puis accélération et freinage doux entre deux arrêts.
+- Temps réel : décodage GTFS-RT officiel (gtfs-realtime-bindings). Le décodeur maison échouait sur les vrais flux.
+
+## 2.0.0
+- Données construites côté serveur (GitHub Actions) et servies par GitHub Pages : plus d'appels directs aux serveurs de la Région (cause probable du « Failed to fetch »).
+- Horaires nocturnes, temps réel toutes les 5 minutes.
