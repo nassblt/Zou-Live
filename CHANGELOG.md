@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.7.2
+- Tracés : seuls les tracés des lignes de bus sont conservés dans les données (les tracés ferroviaires, 873 formes, étaient encore présents dans le fichier sans être dessinés).
+
 ## 2.7.1
 - Trains : plus aucune trace dans le logiciel (source ferroviaire désactivée retirée, libellés et tests nettoyés).
 - Dessin du bus refait à partir de la structure de la photo de référence (climatisations du toit, vitres, bande diagonale, bande basse, roues), sans aucun logo, blason, plaque ni texte. Utilisé pour l'icône, le chargement et la fiche bus.

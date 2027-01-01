@@ -88,8 +88,11 @@ export function processSource(si, sourceName, T) {
     if (!s.stop_lat || !s.stop_lon) continue;
     stops.set(s.stop_id, { id: s.stop_id, name: s.stop_name || s.stop_id, lat: +s.stop_lat, lon: +s.stop_lon });
   }
+  // Tracés utilisés par une course de bus uniquement (les tracés ferroviaires sont ignorés)
+  const busShapeIds = new Set(T.trips.filter(t => busRouteIds.has(t.route_id)).map(t => t.shape_id).filter(Boolean));
   const shapeGroups = new Map();
   for (const s of T.shapes) {
+    if (!busShapeIds.has(s.shape_id)) continue;
     let a = shapeGroups.get(s.shape_id); if (!a) { a = []; shapeGroups.set(s.shape_id, a); }
     a.push([+s.shape_pt_sequence, +s.shape_pt_lat, +s.shape_pt_lon]);
   }

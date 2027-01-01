@@ -19,12 +19,18 @@ test('source mixte : seules les lignes de bus, leurs courses et leurs arrêts so
       { route_id: 'T', route_short_name: 'C1', route_long_name: 'Ferroviaire', route_color: 'FF0000', route_type: '2' }
     ],
     stops: [stop('a', 43.1, 6.1), stop('b', 43.2, 6.2), stop('rail', 43.3, 6.3)],
-    shapes: [], calendar: [cal], calendarDates: [],
-    trips: [{ trip_id: 'tb', route_id: 'B', service_id: 'S' }, { trip_id: 'tt', route_id: 'T', service_id: 'S' }],
+    shapes: [
+      { shape_id: 'sb', shape_pt_sequence: '1', shape_pt_lat: '43.1', shape_pt_lon: '6.1' },
+      { shape_id: 'sb', shape_pt_sequence: '2', shape_pt_lat: '43.2', shape_pt_lon: '6.2' },
+      { shape_id: 'st', shape_pt_sequence: '1', shape_pt_lat: '43.3', shape_pt_lon: '6.3' },
+      { shape_id: 'st', shape_pt_sequence: '2', shape_pt_lat: '43.4', shape_pt_lon: '6.4' }
+    ], calendar: [cal], calendarDates: [],
+    trips: [{ trip_id: 'tb', route_id: 'B', service_id: 'S', shape_id: 'sb' }, { trip_id: 'tt', route_id: 'T', service_id: 'S', shape_id: 'st' }],
     stopTimes: [st('tb', 'a', 1, '08:00:00'), st('tb', 'b', 2, '08:10:00'), st('tt', 'rail', 1, '09:00:00'), st('tt', 'a', 2, '09:20:00')]
   };
   const P = processSource(0, 'test', T);
   assert.deepEqual(P.routes.map(r => r.short), ['100']);
   assert.deepEqual(P.trips.map(t => t.id), ['tb']);
   assert.deepEqual([...P.stops.keys()].sort(), ['a', 'b']);
+  assert.deepEqual([...P.shapes.keys()], ['sb'], 'seul le tracé du bus est gardé');
 });
