@@ -2,7 +2,7 @@
 
 ## 2.7.0
 - Temps réel toutes les 10 minutes (minutes hors pics, que GitHub ignore moins), au lieu de toutes les 5 minutes.
-- Horaires mis à jour deux fois par jour (2 h 20 et 14 h 20).
+- Horaires mis à jour deux fois par jour (02 h 20 et 14 h 20 UTC, soit 03 h 20 et 15 h 20 à Paris en hiver).
 - Avertissement « temps réel ancien » à partir de 25 minutes.
 
 ## 2.6.2
