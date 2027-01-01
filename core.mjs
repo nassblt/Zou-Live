@@ -195,7 +195,9 @@ export function tripPosition(m, trip, base, nowMs, d) {
   if (i < 0) return { at: true, stopIdx: 0 };
   if (i >= n - 1) return { at: true, stopIdx: n - 1 };
   if (nowMs >= arr(i + 1)) return { at: true, stopIdx: i + 1 };
-  return { at: false, i, f: (nowMs - dep(i)) / Math.max(1, arr(i + 1) - dep(i)) };
+  // Progression lissée (accélération et freinage doux) entre deux arrêts, à l'horaire exact
+  const t = (nowMs - dep(i)) / Math.max(1, arr(i + 1) - dep(i));
+  return { at: false, i, f: t * t * (3 - 2 * t) };
 }
 function vehiclePoint(m, trip, pos) {
   if (pos.at) { const s = m.stops[trip.st[pos.stopIdx]]; return [s.lat, s.lon]; }

@@ -1,4 +1,5 @@
 // Interface : carte plein écran, communes cliquables, bus animés, panneau d'information.
+import { fleetOf } from './fleet.mjs';
 import { createModel, applyRT, computeVehicles, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm } from './core.mjs';
 
 const $ = id => document.getElementById(id);
@@ -84,11 +85,36 @@ function syncStops() {
   if (show && !state.map.hasLayer(state.stopLayer)) state.stopLayer.addTo(state.map);
   if (!show && state.map.hasLayer(state.stopLayer)) state.map.removeLayer(state.stopLayer);
 }
-function busIcon(route, real) {
+// Silhouette SVG proportionnée au modèle (midibus ou autocar), vue de profil, avec éclair si électrique
+function busSvg(body, electric) {
+  const midi = body === 'midi';
+  const x0 = midi ? 10 : 2, w = midi ? 80 : 96;
+  const wheels = midi ? [26, 72] : [22, 76];
+  const nWin = midi ? 4 : 6;
+  const wx0 = x0 + 6, wx1 = x0 + w - 16, span = (wx1 - wx0) / nWin;
+  let win = '';
+  for (let i = 0; i < nWin; i++) win += `<rect x="${(wx0 + i * span + 1).toFixed(1)}" y="9" width="${(span - 3).toFixed(1)}" height="10" rx="1.5" fill="#dbeafe"/>`;
+  const bx = x0 + w - 5, by = 3.5;
+  const bolt = electric ? `<circle cx="${bx}" cy="${by}" r="6" fill="#16a34a" stroke="#fff" stroke-width="1"/>
+    <path d="M${bx + 1} ${by - 4} L${bx - 2.5} ${by + 0.5} H${bx} L${bx - 1} ${by + 4} L${bx + 2.5} ${by - 0.5} H${bx} Z" fill="#fff"/>` : '';
+  return `<svg viewBox="0 0 100 40" width="60" height="24" xmlns="http://www.w3.org/2000/svg">
+    <rect x="${x0}" y="6" width="${w}" height="26" rx="${midi ? 3 : 4}" style="fill:var(--bus-bg)" stroke="#fff" stroke-width="1.5"/>
+    ${win}
+    <rect x="${x0 + w - 14}" y="9" width="10" height="12" rx="1.5" fill="#bfdbfe"/>
+    <rect x="${x0 + 3}" y="9" width="6" height="18" rx="1" fill="#e5e7eb"/>
+    ${wheels.map(cx => `<circle cx="${cx}" cy="33" r="5" fill="#111827" stroke="#fff" stroke-width="1.5"/>`).join('')}
+    ${bolt}
+  </svg>`;
+}
+function busIcon(route, real, fl) {
   const r = route || { short: '?', color: '1F6FEB', text: 'FFFFFF' };
+  const bg = '#' + r.color;
   return L.divIcon({
-    className: 'busw', iconSize: [40, 22], iconAnchor: [20, 11],
-    html: `<div class="bus ${real ? 'real' : 'est'}" style="background:#${r.color};color:#${r.text}">${esc(r.short)}</div>`
+    className: 'busw', iconSize: [64, 38], iconAnchor: [32, 19],
+    html: `<div style="display:flex;flex-direction:column;align-items:center;${real ? '' : 'opacity:.78'}">
+      <div class="bsvg" style="--bus-bg:${bg};width:60px;height:24px">${busSvg(fl.body, fl.electric)}</div>
+      <span style="margin-top:1px;font-size:11px;font-weight:800;line-height:1;padding:2px 5px;border-radius:5px;border:1.5px solid #fff;box-shadow:0 1px 4px #0006;background:${bg};color:#${r.text}">${esc(r.short)}</span>
+    </div>`
   });
 }
 function updateBuses() {
@@ -96,16 +122,18 @@ function updateBuses() {
   for (const v of state.vehicles) {
     seen.add(v.key);
     const route = state.m.routes[v.routeIdx];
+    const fl = fleetOf(route && route.short);
     const to = [v.lat, v.lon];
     let b = state.busMarkers.get(v.key);
     if (!b) {
-      const marker = L.marker(to, { icon: busIcon(route, v.real), keyboard: false, zIndexOffset: v.real ? 500 : 0 })
+      const marker = L.marker(to, { icon: busIcon(route, v.real, fl), keyboard: false, zIndexOffset: v.real ? 500 : 0 })
         .on('click', e => { L.DomEvent.stopPropagation(e); openBus(v.key); }).addTo(state.busLayer);
-      b = { marker, from: to, to, t0: now, cur: to, real: v.real, routeIdx: v.routeIdx };
+      b = { marker, from: to, to, t0: now, cur: to, real: v.real, routeIdx: v.routeIdx, fl, route, flip: false };
       state.busMarkers.set(v.key, b);
     } else {
       b.from = b.cur || b.to; b.to = to; b.t0 = now;
-      if (b.real !== v.real) { b.real = v.real; b.marker.setIcon(busIcon(route, v.real)); }
+      if (Math.abs(to[1] - b.from[1]) > 1e-6) b.flip = to[1] < b.from[1];
+      if (b.real !== v.real) { b.real = v.real; b.marker.setIcon(busIcon(route, v.real, fl)); }
     }
   }
   for (const [k, b] of state.busMarkers) if (!seen.has(k)) { state.busLayer.removeLayer(b.marker); state.busMarkers.delete(k); }
@@ -116,6 +144,9 @@ function renderFrame() {
     const f = Math.min(1, Math.max(0, (now - b.t0) / COMPUTE_MS));
     b.cur = [b.from[0] + (b.to[0] - b.from[0]) * f, b.from[1] + (b.to[1] - b.from[1]) * f];
     b.marker.setLatLng(b.cur);
+    // Le véhicule regarde dans le sens de la marche (miroir si on roule vers l'ouest)
+    const el = b.marker.getElement() && b.marker.getElement().querySelector('.bsvg');
+    if (el && el.dataset.flip !== String(b.flip)) { el.style.transform = b.flip ? 'scaleX(-1)' : ''; el.dataset.flip = String(b.flip); }
   }
 }
 function drawRoute(ri) {
@@ -200,6 +231,7 @@ function renderPanel() {
     if (!v) { html = '<p class="muted">Ce véhicule n’est plus en service.</p>'; }
     else {
       const r = m.routes[v.routeIdx];
+      const fl = fleetOf(r && r.short);
       let next = '';
       if (v.trip) {
         const rows = [];
@@ -213,6 +245,7 @@ function renderPanel() {
       html = `
         <div class="head">${badge(r)}<h3>${esc(v.trip ? v.trip.headsign : r.long)}</h3></div>
         <div class="muted">${esc(r.long)}</div>
+        <div class="small" style="margin-top:4px">Véhicule : <b>${esc(fl.name)}</b>${fl.electric ? ' · <span style="color:#16a34a;font-weight:700">électrique</span>' : ''}<br><span class="muted">${esc(fl.note)}</span></div>
         <div style="margin-top:6px">${delayTxt(v.delay || 0, !!v.trip)} · <span class="muted">${v.real ? 'Position GPS (flux communautaire)' : 'Position estimée à partir de l’horaire et du retard'}</span></div>
         ${next}`;
     }
