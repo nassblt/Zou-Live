@@ -7,8 +7,16 @@ import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COMPUTE_MS = 2000, FRAME_MS = 100, AHEAD_MS = 1500;
+const RT_STALE_MS = 15 * 60 * 1000;   // temps réel considéré ancien au-delà de 15 min
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 const EMPTY = { type: 'FeatureCollection', features: [] };
+// Texte d'alerte : entités HTML décodées (&nbsp;, &eacute;…), balises retirées, espaces normalisés
+function plain(s) {
+  if (!s) return '';
+  const t = document.createElement('textarea');
+  t.innerHTML = String(s).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, ' ');
+  return t.value.replace(/\s+/g, ' ').trim();
+}
 
 const state = {
   m: null, geo: null, map: null, ready: false,
@@ -333,7 +341,7 @@ function renderPanel() {
       const r = m.routes[d.trip.r];
       return `<li><span class="t">${hhmm(d.t)}</span>${badge(r)}<span class="grow">${esc(m.stops[d.si].name)}</span>${delayTxt(d.delay, d.live)}</li>`;
     }).join('');
-    const alertRows = alerts.map(a => `<li class="alert"><b>${esc(a.header || 'Information trafic')}</b>${a.desc ? `<br><span class="muted small">${esc(a.desc)}</span>` : ''}</li>`).join('');
+    const alertRows = alerts.map(a => { const h = plain(a.header), d = plain(a.desc); return `<li class="alert"><b>${esc(h || 'Information trafic')}</b>${d ? `<br><span class="muted small">${esc(d)}</span>` : ''}</li>`; }).join('');
     html = `
       <div class="head"><h3>${esc(com.nom)}</h3><span class="muted small">${esc(com.code)}</span></div>
       <div class="lines">${routes.map(r => `<button class="linebtn" data-route="${r.i}">${badge(r)}</button>`).join('') || '<span class="muted">Aucune ligne desservie.</span>'}</div>
@@ -394,11 +402,13 @@ $('panelBody').addEventListener('click', e => {
 // ---------- Cycle ----------
 function status() {
   const upd = state.rtUpdated ? new Date(state.rtUpdated).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }) : null;
+  const stale = !state.rtUpdated || Date.now() - state.rtUpdated > RT_STALE_MS;
   const gps = state.vehicles.filter(v => v.real).length;
-  $('liveTxt').textContent = `${state.vehicles.length} bus en service` + (gps ? ` · ${gps} GPS` : '') + (upd ? ` · temps réel ${upd}` : ' · temps réel indisponible');
-  $('dot').classList.toggle('off', !upd);
+  $('liveTxt').textContent = `${state.vehicles.length} bus en service` + (gps ? ` · ${gps} GPS` : '') + (upd ? ` · temps réel ${upd}` + (stale ? ' (ancien)' : '') : ' · temps réel indisponible');
+  $('dot').classList.toggle('off', stale);
   const msgs = [];
   if (state.rtErr) msgs.push('Temps réel indisponible : ' + state.rtErr);
+  else if (stale) msgs.push(`Temps réel non mis à jour depuis ${upd || 'un moment'} : retards et positions GPS peuvent être faux. Les horaires théoriques restent affichés.`);
   $('banner').innerHTML = msgs.map(x => `<div>${esc(x)}</div>`).join('');
   $('banner').classList.toggle('show', msgs.length > 0);
 }
@@ -429,4 +439,5 @@ $('panelClose').addEventListener('click', closePanel);
   setInterval(computeAndUpdate, COMPUTE_MS);
   setInterval(frame, FRAME_MS);
   setInterval(loadRT, 60 * 1000);
+
 })();

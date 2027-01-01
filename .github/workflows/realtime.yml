@@ -32,6 +32,6 @@ jobs:
             echo "Aucun changement"
           else
             git commit -m "Temps réel mis à jour"
-            git pull --rebase
+            git pull --rebase --autostash
             git push
           fi

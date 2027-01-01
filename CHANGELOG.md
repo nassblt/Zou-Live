@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.1
+- Temps réel : la publication des données échouait (`git pull --rebase` bloqué par des modifications non commitées du runner). Corrigé avec `--autostash` dans les deux workflows. Cause de l'absence de bus en direct depuis la nuit.
+- Le site signale maintenant un temps réel ancien (plus de 15 min) au lieu d'afficher une heure figée sans avertir.
+- Alertes : entités HTML (`&nbsp;`) décodées, espaces rétablis.
+- Mobile : le panneau « Vue » ne recouvre plus la barre du haut.
+
 ## 2.6.0
 - Seules les lignes de bus sont affichées : les lignes ferroviaires (TER, Intermétropole en train) du fichier Express sont retirées à la construction des données, ainsi que leurs arrêts.
 - Bus visibles sur la vue d'ensemble : chaque bus est un point de la couleur de sa ligne à faible zoom, et devient un bus dessiné en zoomant. Les points sont cliquables.
