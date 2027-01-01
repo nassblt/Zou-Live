@@ -21,6 +21,7 @@ html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,"Segoe UI",
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 1.8s infinite}
 .dot.off{background:var(--late);animation:none}
 @keyframes pulse{0%{box-shadow:0 0 0 0 #3ecf8e88}70%{box-shadow:0 0 0 8px #3ecf8e00}100%{box-shadow:0 0 0 0 #3ecf8e00}}
+#mapMode{right:12px;bottom:calc(128px + env(safe-area-inset-bottom));border:0;background:var(--card);color:var(--tx);font:inherit;font-size:12px;font-weight:700;padding:7px 11px;border-radius:9px;box-shadow:var(--sh);cursor:pointer}
 #legend{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:8px 11px;font-size:12px;color:var(--mut);max-width:260px}
 #tripBtn{border:0;background:var(--acc);color:#fff;font:inherit;font-weight:700;padding:6px 11px;border-radius:9px;cursor:pointer;white-space:nowrap}
 #trip{left:12px;top:calc(66px + env(safe-area-inset-top));width:330px;max-height:calc(100vh - 66px - 170px);overflow:auto;padding:12px 12px 10px;display:none}
@@ -81,9 +82,6 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 .badge{display:inline-block;min-width:34px;padding:3px 6px;border-radius:7px;text-align:center;font-weight:800;font-size:12px;white-space:nowrap;color:#fff}
 .sides{display:flex;gap:10px;margin:8px 0 4px}.sides figure{flex:1;margin:0;min-width:0}.sides svg{display:block;width:100%;height:auto}.sides figcaption{text-align:center}
 .pbtn{margin-top:10px;border:0;background:var(--acc);color:#fff;font-weight:700;padding:9px 14px;border-radius:10px;cursor:pointer}
-#view{right:12px;top:calc(12px + env(safe-area-inset-top));padding:9px 12px;font-size:12px;color:var(--mut);width:200px}
-#view label{display:block;margin-top:6px}#view input{width:100%}
-#view button{margin-top:8px;border:0;background:var(--bg);color:var(--tx);padding:6px 10px;border-radius:8px;cursor:pointer;font-size:12px}
 .muted{color:var(--mut)}
 .small{font-size:12px}
 .late{color:var(--late);font-weight:700}
@@ -99,7 +97,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 @keyframes dash{to{background-position:-32px 0}}
 @keyframes drive{from{transform:translateX(-124px)}to{transform:translateX(min(300px,86vw))}}
 @media (prefers-reduced-motion:reduce){.road .lane,.road .bus{animation:none}.road .bus{left:calc(50% - 60px)}}
-@media (max-width:600px){#legend{display:none}#view{width:170px;top:calc(72px + env(safe-area-inset-top))}#trip{left:8px;right:8px;width:auto;top:calc(66px + env(safe-area-inset-top));max-height:calc(100vh - 66px - 240px)}}
+@media (max-width:600px){#legend{display:none}#trip{left:8px;right:8px;width:auto;top:calc(66px + env(safe-area-inset-top));max-height:calc(100vh - 66px - 240px)}}
 </style>
 </head>
 <body>
@@ -111,12 +109,6 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <button id="tripBtn" type="button">Itinéraire</button>
 </div>
 
-<div id="view" class="float">
-  <div><b>Vue</b></div>
-  <label>Inclinaison <span class="muted">0 à plat, 75 en perspective</span><input type="range" id="pitch" min="0" max="75" step="1" value="0"></label>
-  <label>Rotation <input type="range" id="bearing" min="0" max="359" step="1" value="0"></label>
-  <button id="flat" type="button">Nord et vue à plat</button>
-</div>
 
 <div id="legend" class="float">
   <div>Cliquez une commune pour voir les bus qui y passent, ou un bus pour le suivre depuis l’arrière.</div>
@@ -143,6 +135,8 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <div id="tripRes"></div>
 </div>
 <datalist id="places"></datalist>
+
+<button id="mapMode" type="button" hidden>Satellite</button>
 
 <div id="banner" class="float"></div>
 

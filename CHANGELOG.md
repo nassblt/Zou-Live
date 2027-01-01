@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.0
+- Itinéraire : le bus est tracé sur sa vraie route (forme GTFS de la course, coupée entre la montée et la descente), et non plus en segments droits entre arrêts.
+- Carte : fond de carte en plan (rues, noms, parcs, OpenFreeMap, sans clé). Bouton « Satellite » pour basculer. Repli sur un fond uni si le plan n'est pas accessible.
+- Suppression du bloc « Vue » (inclinaison et rotation) en haut à droite, et de la boussole ; le zoom reste.
+
 ## 2.9.0
 - Accueil : les lignes du réseau ne sont plus affichées à l'ouverture. Restent les bus en service ; les lignes utilisées apparaissent seulement pour un itinéraire (ou une ligne choisie).
 - Itinéraire : les fautes de frappe sont acceptées (« Digne les Bain » → Digne-les-Bains), avec indication du lieu reconnu.

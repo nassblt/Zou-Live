@@ -2,7 +2,7 @@
 // communes cliquables, mode « suivre ce bus » depuis l'arrière, panneau d'information.
 import { fleetOf } from './fleet.mjs';
 import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
-import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf } from './core.mjs';
+import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf } from './core.mjs';
 import { planOptions } from './planner.mjs';
 
 const $ = id => document.getElementById(id);
@@ -104,21 +104,18 @@ function ensureLabelImage(ri) {
 }
 
 // ---------- Carte ----------
+// Fond de carte : plan vectoriel (rues, noms, parcs), sans clé. Repli sur un fond uni si indisponible.
+const BASEMAP_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'fond', type: 'background', paint: { 'background-color': '#e9eef3' } }] };
 function initMap() {
   const q = new URLSearchParams(location.search);
-  const style = {
-    version: 8,
-    sources: {
-      satellite: { type: 'raster', tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar · Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder' },
-      places: { type: 'raster', tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19 }
-    },
-    layers: [
-      { id: 'fond', type: 'background', paint: { 'background-color': '#0f172a' } },
-      { id: 'satellite', type: 'raster', source: 'satellite' },
-      { id: 'places', type: 'raster', source: 'places' }
-    ]
-  };
-  // Vue initiale : lien direct (?lat&lng&zoom&pitch&bearing) ou étendue du réseau
+  fetch(BASEMAP_URL)
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .catch(err => { console.error('fond de carte indisponible :', err); return null; })
+    .then(base => createMap(base || FALLBACK_STYLE, !!base, q));
+}
+function createMap(style, hasBase, q) {
+  // Vue initiale : lien direct (?lat&lng&zoom) ou étendue du réseau
   const start = q.get('lat') && q.get('lng')
     ? { center: [+q.get('lng'), +q.get('lat')], zoom: +(q.get('zoom') || 17) }
     : { bounds: bboxOf(state.geo), fitBoundsOptions: { padding: 24 } };
@@ -127,22 +124,40 @@ function initMap() {
     pitch: +(q.get('pitch') || 0), bearing: +(q.get('bearing') || 0), maxPitch: 75,
     attributionControl: { compact: true }
   });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   state.map = map;
+  state.hasBase = hasBase;
   map.on('error', e => console.error('carte :', e && e.error ? e.error.message : e));
   map.on('styleimagemissing', e => console.error('image absente :', e.id));
   map.on('load', () => {
+    state.baseIds = map.getStyle().layers.map(l => l.id);
     setupLayers();
+    setMapMode(hasBase ? 'plan' : 'sat');
     bindMapEvents();
     state.ready = true;
   });
 }
+// Plan (fond vectoriel) ou satellite : le satellite remplace le fond, nos couches restent visibles
+function setMapMode(mode) {
+  const map = state.map;
+  state.mode = mode;
+  const sat = mode === 'sat';
+  (state.baseIds || []).forEach(id => map.setLayoutProperty(id, 'visibility', sat ? 'none' : 'visible'));
+  ['satellite', 'places'].forEach(id => map.setLayoutProperty(id, 'visibility', sat ? 'visible' : 'none'));
+  $('mapMode').textContent = sat ? 'Plan' : 'Satellite';
+  $('mapMode').hidden = !state.hasBase;
+}
 function setupLayers() {
   const map = state.map;
+  const firstBase = state.baseIds && state.baseIds.length ? state.baseIds[0] : undefined;
+  map.addSource('satellite', { type: 'raster', tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar' });
+  map.addSource('places', { type: 'raster', tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19 });
+  map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } }, firstBase);
+  map.addLayer({ id: 'places', type: 'raster', source: 'places', layout: { visibility: 'none' } }, firstBase);
   map.addSource('communes', { type: 'geojson', data: state.geo });
   map.addSource('commune-hi', { type: 'geojson', data: EMPTY });
   map.addSource('overview', { type: 'geojson', data: overviewData() });
-  map.addSource('stops', { type: 'geojson', data: stopsData() });
+  map.addSource('stops', { type: 'geojson', data: stopsData(), attribution: 'Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder' });
   map.addSource('route-hi', { type: 'geojson', data: EMPTY });
   map.addSource('route-stops', { type: 'geojson', data: EMPTY });
   map.addSource('buses', { type: 'geojson', data: EMPTY });
@@ -159,6 +174,7 @@ function setupLayers() {
   map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
   map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
   // Itinéraire choisi : bus en couleur de ligne, marche en pointillés
+  map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['!=', ['get', 'w'], 1], layout: round, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.9 } });
   map.addLayer({ id: 'plan-bus', type: 'line', source: 'plan', filter: ['!=', ['get', 'w'], 1], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
   map.addLayer({ id: 'plan-walk', type: 'line', source: 'plan', filter: ['==', ['get', 'w'], 1], layout: round, paint: { 'line-color': '#1f2937', 'line-width': 3, 'line-dasharray': [1, 1.4] } });
   map.addLayer({ id: 'plan-pts', type: 'circle', source: 'plan-pts', paint: { 'circle-radius': ['match', ['get', 'k'], 'C', 5, 7], 'circle-color': ['match', ['get', 'k'], 'A', '#16a34a', 'B', '#dc2626', '#ffffff'], 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 2 } });
@@ -207,15 +223,7 @@ function bindMapEvents() {
   });
   // Un glisser de l'utilisateur arrête le suivi ; les déplacements automatiques ne le font pas
   map.on('dragstart', e => { if (e.originalEvent && state.follow) stopFollow(); });
-  map.on('move', syncViewControls);
-  $('pitch').addEventListener('input', () => map.setPitch(+$('pitch').value));
-  $('bearing').addEventListener('input', () => map.setBearing(+$('bearing').value));
-  $('flat').addEventListener('click', () => map.easeTo({ bearing: 0, pitch: 0, duration: 500 }));
-}
-function syncViewControls() {
-  if (!state.map) return;
-  $('pitch').value = Math.round(state.map.getPitch());
-  $('bearing').value = Math.round(((state.map.getBearing() % 360) + 360) % 360);
+  $('mapMode').addEventListener('click', () => setMapMode(state.mode === 'sat' ? 'plan' : 'sat'));
 }
 
 // Dessin de la ligne sélectionnée (tracé en couleur et arrêts)
@@ -547,13 +555,19 @@ function runTrip() {
     showPlan(0);
   }, 20);
 }
+// Tracé réel d'un bus entre deux arrêts : la forme GTFS de la course (suit les routes), coupée aux arrêts
+function busPath(l) {
+  const m = state.m, t = m.trips[l.trip], a = m.stops[l.from], b = m.stops[l.to];
+  const g = geomOf(m, t);
+  const i0 = t.st.indexOf(l.from), i1 = i0 >= 0 ? t.st.indexOf(l.to, i0) : -1;
+  if (!g || i0 < 0 || i1 < i0) return [[a.lat, a.lon], [b.lat, b.lon]];
+  return [[a.lat, a.lon], ...g.pts.slice(g.idx[i0], g.idx[i1] + 1), [b.lat, b.lon]];
+}
 function planFeatures(p) {
   const m = state.m, feats = [];
   for (const l of p.legs) {
     if (l.kind === 'bus') {
-      const t = m.trips[l.trip], i0 = t.st.indexOf(l.from), i1 = i0 >= 0 ? t.st.indexOf(l.to, i0) : -1;
-      const pts = i0 >= 0 && i1 >= i0 ? t.st.slice(i0, i1 + 1).map(si => [m.stops[si].lat, m.stops[si].lon]) : [[m.stops[l.from].lat, m.stops[l.from].lon], [m.stops[l.to].lat, m.stops[l.to].lon]];
-      feats.push(lineFeature(pts, { c: '#' + l.route.color }));
+      feats.push(lineFeature(busPath(l), { c: '#' + l.route.color }));
     } else {
       const a = m.stops[l.from], b = m.stops[l.to];
       feats.push(lineFeature([[a.lat, a.lon], [b.lat, b.lon]], { c: '#1f2937', w: 1 }));
