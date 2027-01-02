@@ -23,16 +23,20 @@ jobs:
         with:
           node-version: 20
       - run: npm install --no-audit --no-fund
-      - run: node scripts/build-realtime.mjs
       - name: Publier le temps réel
+        # rt.json se régénère entièrement à chaque passage : en cas de refus (une autre exécution a poussé
+        # entre-temps), on repart de la dernière version de main, on reconstruit et on réessaie.
         run: |
           git config user.name "zou-live-bot"
           git config user.email "zou-live-bot@users.noreply.github.com"
-          git add data/rt.json
-          if git diff --cached --quiet; then
-            echo "Aucun changement"
-          else
-            git commit -m "Temps réel mis à jour"
-            git pull --rebase --autostash
-            git push
-          fi
+          for essai in 1 2 3 4 5; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            node scripts/build-realtime.mjs
+            git add data/rt.json
+            if git diff --cached --quiet; then echo "Aucun changement"; exit 0; fi
+            git commit -q -m "Temps réel mis à jour"
+            if git push -q origin HEAD:main; then echo "Publié (essai $essai)"; exit 0; fi
+            echo "Push refusé, nouvel essai ($essai)"; sleep 3
+          done
+          echo "Échec après 5 essais"; exit 1

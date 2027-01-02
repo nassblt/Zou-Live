@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.15.1
+- Temps réel : la publication des données ne plante plus quand deux exécutions se chevauchent. En cas de refus, l'exécution repart de la dernière version du dépôt, reconstruit les positions et réessaie (jusqu'à 5 fois). Les positions et retards restent ainsi à jour au lieu de rester bloqués sur une vieille version.
+
 ## 2.15.0
 - Bus en direct : un bus suivi par GPS avance maintenant le long de son tracé entre deux mesures, au lieu de rester figé puis de sauter. L'écart mesuré avec la position GPS est conservé et se recale en douceur à chaque nouvelle mesure.
 - Une position GPS reste utilisée pendant 12 minutes (au lieu de 6), ce qui évite que les bus changent de mode à chaque cycle de mise à jour toutes les 10 minutes.
