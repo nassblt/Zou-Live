@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.17.0
+- Vitesse des bus : entre deux arrêts, chaque bus suit un profil de vitesse calé sur son horaire réel. Il accélère au départ, ralentit dans les virages serrés et les ronds-points (d'après la courbure du tracé), puis arrive à l'heure prévue, en tenant compte du retard connu. Le type de route se reflète dans la durée du trajet : sur autoroute, la vitesse de croisière monte (plafonnée à 120 km/h).
+- Arrêts : chaque arrêt est un petit panneau bleu au logo de bus, visible à partir du zoom 14 (point blanc en dessous). Cliquer le panneau ouvre la fiche de l'arrêt.
+
 ## 2.16.0
 - Bus en volume : quand la carte est inclinée (vue plus réaliste, ou caméra qui suit un bus), les bus apparaissent en volume orienté selon leur cap, au lieu d'un sprite plat. En vue de dessus, ils redeviennent plats. Cliquer un bus en volume ouvre toujours sa fiche.
 

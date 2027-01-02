@@ -236,9 +236,99 @@ export function tripPosition(m, trip, base, nowMs, d) {
   if (i < 0) return { at: true, stopIdx: 0 };
   if (i >= n - 1) return { at: true, stopIdx: n - 1 };
   if (nowMs >= arr(i + 1)) return { at: true, stopIdx: i + 1 };
-  // Progression lissée (accélération et freinage doux) entre deux arrêts, à l'horaire exact
-  const t = (nowMs - dep(i)) / Math.max(1, arr(i + 1) - dep(i));
-  return { at: false, i, f: t * t * (3 - 2 * t) };
+  // Progression entre deux arrêts : profil de vitesse (virages, ronds-points, accélération), à l'horaire exact
+  const durS = (arr(i + 1) - dep(i)) / 1000, elS = (nowMs - dep(i)) / 1000;
+  return { at: false, i, f: segmentFraction(m, trip, i, elS, durS) };
+}
+
+// ---------- Profil de vitesse entre deux arrêts ----------
+// Le temps du tronçon est fixé par l'horaire : on cherche la vitesse de croisière qui le respecte.
+// Les virages serrés et les ronds-points (courbure du tracé) imposent une vitesse maximale, et le bus
+// accélère et freine avec des limites confortables. Le tracé GTFS ne donne pas le type de route : il
+// se reflète dans l'horaire (une autoroute a un temps de trajet court au kilomètre).
+const A_ACC = 1.0, A_DEC = 1.2, A_LAT = 1.6, V_CAP = 33, V_MIN = 0.5;   // m/s², m/s² (frein), m/s² (latérale), 33 m/s ≈ 120 km/h
+function bearingDeg(p, q) {   // p, q = [lat, lon]
+  const x = (q[1] - p[1]) * 111320 * Math.cos(p[0] * Math.PI / 180), y = (q[0] - p[0]) * 111320;
+  return Math.atan2(x, y) * 180 / Math.PI;
+}
+// Tracé d'un tronçon rééchantillonné tous les `step` mètres (les tracés GTFS peuvent être espacés de loin)
+function resampleSeg(pts, cum, a, b, step = 4) {
+  const L = cum[b] - cum[a], n = Math.max(2, Math.ceil(L / step) + 1);
+  const P = [], S = new Float64Array(n);
+  let j = a;
+  for (let k = 0; k < n; k++) {
+    const sk = L * k / (n - 1), target = cum[a] + sk;
+    while (j < b - 1 && cum[j + 1] < target) j++;
+    const seg = cum[j + 1] - cum[j] || 1, t = Math.min(1, Math.max(0, (target - cum[j]) / seg));
+    const p = pts[j], q = pts[j + 1];
+    P.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    S[k] = sk;
+  }
+  return { P, S };
+}
+// Vitesse maximale imposée par la courbure, point par point (fenêtre de lissage de 20 m)
+function curveLimits(P, S) {
+  const n = P.length, lim = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    let lo = k, hi = k;
+    while (lo > 0 && S[k] - S[lo] < 20) lo--;
+    while (hi < n - 1 && S[hi] - S[k] < 20) hi++;
+    const span = S[hi] - S[lo];
+    if (span < 1) { lim[k] = V_CAP; continue; }
+    const dh = Math.abs(((bearingDeg(P[k], P[hi]) - bearingDeg(P[lo], P[k]) + 540) % 360) - 180) * Math.PI / 180;
+    const kappa = dh / Math.max(1, span / 2);
+    lim[k] = Math.min(V_CAP, Math.sqrt(A_LAT / Math.max(kappa, 1e-4)));
+  }
+  return lim;
+}
+// Vitesses et temps cumulés pour une vitesse de croisière V
+function simulateSegment(s, lim, V) {
+  const n = s.length, vf = new Float64Array(n), vb = new Float64Array(n), v = new Float64Array(n);
+  vf[0] = 0;
+  for (let k = 1; k < n; k++) vf[k] = Math.min(V, lim[k], Math.sqrt(vf[k - 1] ** 2 + 2 * A_ACC * (s[k] - s[k - 1])));
+  vb[n - 1] = 0;
+  for (let k = n - 2; k >= 0; k--) vb[k] = Math.min(V, lim[k], Math.sqrt(vb[k + 1] ** 2 + 2 * A_DEC * (s[k + 1] - s[k])));
+  for (let k = 0; k < n; k++) v[k] = Math.min(vf[k], vb[k]);
+  const tc = new Float64Array(n);
+  for (let k = 1; k < n; k++) tc[k] = tc[k - 1] + (s[k] - s[k - 1]) / Math.max(0.3, (v[k - 1] + v[k]) / 2);
+  return tc;
+}
+// Fraction du tronçon parcourue après elapsedS secondes, pour une durée durS imposée par l'horaire
+export function segmentFraction(m, trip, i, elapsedS, durS) {
+  const g = geomOf(m, trip), a = g ? g.idx[i] : 0, b = g ? g.idx[i + 1] : 0;
+  const L = g && b > a ? g.cum[b] - g.cum[a] : 0;
+  const smooth = () => { const t = Math.min(1, Math.max(0, elapsedS / Math.max(1, durS))); return t * t * (3 - 2 * t); };
+  if (!g || b <= a || L < 5 || !(durS > 0)) return smooth();
+  if (!trip.prof) trip.prof = new Map();
+  let c = trip.prof.get(i);
+  if (!c || Math.abs(c.T - durS) > 0.05) {
+    const { P, S: s } = resampleSeg(g.pts, g.cum, a, b);
+    const lim = curveLimits(P, s);
+    // Vitesse de croisière telle que le tronçon dure exactement durS (bissection ; V plus haut = plus rapide)
+    let lo = V_MIN, hi = V_CAP;
+    const T = tc => tc[tc.length - 1];
+    let tc;
+    if (T(simulateSegment(s, lim, hi)) >= durS) { tc = simulateSegment(s, lim, hi); }
+    else if (T(simulateSegment(s, lim, lo)) <= durS) { tc = simulateSegment(s, lim, lo); }
+    else {
+      for (let it = 0; it < 30; it++) {
+        const mid = (lo + hi) / 2;
+        if (T(simulateSegment(s, lim, mid)) > durS) lo = mid; else hi = mid;
+      }
+      tc = simulateSegment(s, lim, (lo + hi) / 2);
+    }
+    c = { T: durS, s, tc, L: s[s.length - 1] };
+    trip.prof.set(i, c);
+  }
+  // Position : interpolation dans le profil (temps → distance parcourue)
+  const { s, tc } = c, n = tc.length;
+  if (elapsedS <= 0) return 0;
+  if (elapsedS >= tc[n - 1]) return 1;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (tc[mid] <= elapsedS) lo = mid; else hi = mid; }
+  const dt = tc[hi] - tc[lo] || 1;
+  const dist = s[lo] + (s[hi] - s[lo]) * ((elapsedS - tc[lo]) / dt);
+  return Math.min(1, Math.max(0, dist / c.L));
 }
 function vehiclePoint(m, trip, pos) {
   if (pos.at) { const s = m.stops[trip.st[pos.stopIdx]]; return [s.lat, s.lon]; }

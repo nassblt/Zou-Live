@@ -91,6 +91,19 @@ function ensureBusImage(body, electric, real) {
   }
   return id;
 }
+// Panneau d'arrêt : pylône gris et pastille bleue au logo de bus (dessin à l'échelle 2)
+function drawStopSign() {
+  const cv = document.createElement('canvas'); cv.width = 80; cv.height = 104;
+  const ctx = cv.getContext('2d');
+  ctx.scale(2, 2);
+  ctx.fillStyle = '#6b7280'; ctx.fillRect(19, 27, 2, 24);                       // pylône
+  ctx.beginPath(); ctx.roundRect(5, 2, 30, 26, 6);
+  ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#1d5fb8'; ctx.stroke();   // panneau
+  ctx.beginPath(); ctx.roundRect(11, 7, 18, 12, 3); ctx.fillStyle = '#1d5fb8'; ctx.fill();               // caisse du bus
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(13, 9, 6, 5); ctx.fillRect(21, 9, 6, 5);                         // vitres
+  ctx.fillStyle = '#1d5fb8'; ctx.fillRect(11, 17, 3, 2.5); ctx.fillRect(26, 17, 3, 2.5);                  // roues
+  return ctx.getImageData(0, 0, cv.width, cv.height);
+}
 function ensureLabelImage(ri) {
   const id = `lbl-${ri}`;
   if (!state.map.hasImage(id)) {
@@ -173,7 +186,9 @@ function setupLayers() {
   map.addLayer({ id: 'overview', type: 'line', source: 'overview', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 3, 'line-opacity': 0.95 } });
   map.addLayer({ id: 'route-hi', type: 'line', source: 'route-hi', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
   ['overview-casing', 'overview', 'stops'].forEach(id => map.setLayoutProperty(id, 'visibility', 'none'));
-  map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
+  // Arrêt : petit panneau à partir du zoom 14 (point blanc en dessous)
+  map.addImage('stop-sign', drawStopSign(), { pixelRatio: 2 });
+  map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, maxzoom: 14, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
   map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
   map.addLayer({ id: 'stop-hi', type: 'circle', source: 'stop-hi', paint: { 'circle-radius': 10, 'circle-color': '#2563eb', 'circle-opacity': 0.35, 'circle-stroke-color': '#2563eb', 'circle-stroke-width': 2.5 } });
   // Itinéraire choisi : bus en couleur de ligne, marche en pointillés
@@ -199,6 +214,14 @@ function setupLayers() {
       'icon-allow-overlap': true, 'icon-ignore-placement': true
     }
   });
+  map.addLayer({
+    id: 'stop-icons', type: 'symbol', source: 'stops', minzoom: 14,
+    layout: {
+      'icon-image': 'stop-sign', 'icon-anchor': 'bottom', 'icon-allow-overlap': false, 'icon-padding': 2,
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.4, 16, 0.6, 18, 0.8],
+      'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport'
+    }
+  });
   // Bus en volume, quand la carte est inclinée (remplace le sprite plat, voir syncBusView)
   map.addLayer({
     id: 'bus-3d', type: 'fill-extrusion', source: 'bus-3d', minzoom: 14, layout: { visibility: 'none' },
@@ -217,7 +240,7 @@ function setupLayers() {
 }
 function bindMapEvents() {
   const map = state.map;
-  const hitLayers = ['buses', 'bus-3d', 'bus-dots', 'route-stops', 'stops', 'overview', 'communes'];
+  const hitLayers = ['buses', 'bus-3d', 'bus-dots', 'route-stops', 'stop-icons', 'stops', 'overview', 'communes'];
   map.on('pitch', syncBusView);
   map.on('zoom', syncBusView);
   syncBusView();
@@ -225,7 +248,7 @@ function bindMapEvents() {
     if (Date.now() - (state.eatClickAt || 0) < 700) return;   // clic pour réduire le panneau : on ignore
     const hit = layer => map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
     const bus = hit('buses') || hit('bus-3d') || hit('bus-dots'); if (bus) return openBus(bus.properties.key);
-    const rs = hit('route-stops') || hit('stops'); if (rs) return openStop(+rs.properties.si);
+    const rs = hit('route-stops') || hit('stop-icons') || hit('stops'); if (rs) return openStop(+rs.properties.si);
     const ov = hit('overview'); if (ov) return drawRoute(ov.properties.ri);
     const cm = hit('communes'); if (cm) return openCommune(cm.properties.i);
   });

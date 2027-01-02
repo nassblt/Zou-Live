@@ -1,7 +1,7 @@
 // Itinéraires : correspondance, attente, étapes intermédiaires, temps réel, absence de solution.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createModel, midnightEpoch, hhmm, routeTimetable, vehicleLatLon, gpsOffset } from '../core.mjs';
+import { createModel, midnightEpoch, hhmm, routeTimetable, vehicleLatLon, gpsOffset, segmentFraction } from '../core.mjs';
 import { planJourney, planOptions, planTimeline } from '../planner.mjs';
 
 const DAY = '20270105';                       // un mardi
@@ -151,4 +151,30 @@ test('gpsOffset : écart nul quand le GPS est sur le tracé, null quand il en es
   const off = gpsOffset(m, on);
   assert.ok(off && Math.abs(off[0]) < 1e-9 && Math.abs(off[1]) < 1e-9, 'écart nul sur le tracé');
   assert.equal(gpsOffset(m, { ...on, lat: sp[0] + 0.01 }), null, 'GPS à plus de 300 m du tracé ignoré');
+});
+
+test('profil de vitesse : respecte l’horaire et ralentit dans un virage serré', () => {
+  // Tronçon A → B : 400 m vers l'est, virage à 90° à 800 m… puis 1,1 km vers le nord ; 200 s imposées
+  const m = { stops: [{ lat: 43.0, lon: 6.0 }, { lat: 43.01, lon: 6.01 }], shapes: [[[43.0, 6.0], [43.0, 6.005], [43.0, 6.01], [43.005, 6.01], [43.01, 6.01]]] };
+  const trip = { st: [0, 1], shapeIdx: 0, dep: [0, 200], arr: [0, 200] };
+  const T = 200, fr = t => segmentFraction(m, trip, 0, t, T);
+  assert.equal(fr(0), 0, 'départ à l’arrêt');
+  assert.ok(Math.abs(fr(T) - 1) < 1e-6, 'arrivée à l’heure prévue');
+  let prev = -1, mono = true;
+  for (let t = 0; t <= T; t += 0.5) { const f = fr(t); if (f < prev - 1e-9) mono = false; prev = f; }
+  assert.ok(mono, 'progression jamais à reculons');
+  // Longueur du tracé et position du virage (points du tracé, en mètres)
+  const mLat = 111320, mLon = 111320 * Math.cos(43 * Math.PI / 180);
+  const legs = [[0, 0.005 * mLon], [0.005 * mLon, 0.005 * mLon + 0.01 * mLat]].map(x => x);
+  const L = legs[1][1] + 0.005 * mLon * 0 + 0.005 * mLat;   // 0,005° est + 0,01° nord (+ 0,005° est ajouté sur la 1ʳᵉ branche)
+  void L;
+  const total = 0.01 * mLon + 0.01 * mLat;                  // 0,01° est + 0,01° nord
+  const corner = 0.01 * mLon;                                // virage au bout du 1er 0,01° est
+  const fCorner = corner / total;
+  // vitesse moyenne locale (m/s) autour d'une fraction donnée du tronçon
+  const speedAt = f => { let lo = 0, hi = T; for (let k = 0; k < 60; k++) { const mid = (lo + hi) / 2; if (fr(mid) < f) lo = mid; else hi = mid; } const t = lo; return (fr(t + 1) - fr(Math.max(0, t - 1))) / 2 * total; };
+  const vCorner = speedAt(fCorner), vAfter = speedAt(Math.min(0.9, fCorner + 0.25));
+  console.log('  [profil] vitesse au virage', vCorner.toFixed(1), 'm/s ; après le virage', vAfter.toFixed(1), 'm/s ; longueur', total.toFixed(0), 'm');
+  assert.ok(vCorner < 8, `vitesse au virage trop élevée : ${vCorner.toFixed(1)} m/s`);
+  assert.ok(vAfter > vCorner * 1.5, `le bus doit reprendre de la vitesse après le virage (${vCorner.toFixed(1)} → ${vAfter.toFixed(1)} m/s)`);
 });
