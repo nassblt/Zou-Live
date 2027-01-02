@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.20.0
+- Bâtiments : façades en 3D, avec fenêtres dessinées sur les murs (motif « immeuble » pour les bâtiments hauts, « maison » pour les autres). Gratuit, sans clé ; les toits reprennent le même motif.
+- Temps réel : les données sont publiées sur une branche dédiée (« data ») qui n'est plus redéployée à chaque passage. Le site les lit directement, avec repli sur l'ancien fichier. Les positions et retards se mettent à jour beaucoup plus vite, sans surcharger le déploiement du site.
+
 ## 2.19.0
 - Bus en 3D : maquette détaillée (caisse arrondie blanche, bande bleue, bandeau de vitres et montants, six roues avec moyeux, phares, feux arrière, climatisation, plaque de ligne à la couleur de la ligne). Visible quand la carte est inclinée ; cliquer un bus en 3D ouvre sa fiche.
 

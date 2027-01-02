@@ -32,12 +32,20 @@ async function getJSON(url) {
   if (!r.ok) throw new Error(`${url} : HTTP ${r.status}`);
   return r.json();
 }
+// Temps réel : fichier brut de la branche « data » (mis à jour à chaque passage, sans déploiement),
+// avec repli sur le fichier du site. Le paramètre t= évite le cache.
+const RT_URLS = ['https://raw.githubusercontent.com/nassblt/Zou-Live/data/rt.json', 'data/rt.json'];
 async function loadRT() {
-  try {
-    const rt = await getJSON(`data/rt.json?t=${Date.now()}`);
-    applyRT(state.m, rt);
-    state.rtUpdated = rt.updated; state.rtErr = null;
-  } catch (e) { state.rtErr = e.message; }
+  let lastErr = null;
+  for (const base of RT_URLS) {
+    try {
+      const rt = await getJSON(`${base}?t=${Date.now()}`);
+      applyRT(state.m, rt);
+      state.rtUpdated = rt.updated; state.rtErr = null;
+      return;
+    } catch (e) { lastErr = e; }
+  }
+  state.rtErr = lastErr ? lastErr.message : 'temps réel indisponible';
 }
 
 // ---------- Géométrie ----------
@@ -92,6 +100,20 @@ function ensureBusImage(body, electric, real) {
     state.map.addImage(id, ctx.getImageData(0, 0, cv.width, cv.height), { pixelRatio: 2 });
   }
   return id;
+}
+// Motifs de façade (fenêtres) : maison / immeuble, répétés sur les murs des bâtiments
+function addFacadeImages() {
+  const paint = (w, h, draw) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d'); draw(c); return c.getImageData(0, 0, w, h); };
+  state.map.addImage('facade-house', paint(32, 32, c => {
+    c.fillStyle = '#e6dfd2'; c.fillRect(0, 0, 32, 32);
+    c.fillStyle = '#4a5866'; for (const [x, y] of [[4, 4], [18, 4], [4, 18], [18, 18]]) c.fillRect(x, y, 10, 9);
+    c.fillStyle = '#cfc6b6'; c.fillRect(0, 15, 32, 1); c.fillRect(0, 31, 32, 1);
+  }));
+  state.map.addImage('facade-glass', paint(24, 24, c => {
+    c.fillStyle = '#7f95aa'; c.fillRect(0, 0, 24, 24);
+    c.fillStyle = '#5d7389'; c.fillRect(1, 1, 10, 10); c.fillRect(13, 13, 10, 10);
+    c.fillStyle = '#dbe6ef'; c.fillRect(0, 0, 24, 1); c.fillRect(0, 12, 24, 1); c.fillRect(0, 0, 1, 24); c.fillRect(12, 0, 1, 24);
+  }));
 }
 // Panneau d'arrêt : pylône gris et pastille bleue au logo de bus (dessin à l'échelle 2)
 function drawStopSign() {
@@ -169,17 +191,23 @@ function setupLayers() {
   map.addSource('places', { type: 'raster', tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19 });
   map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } }, firstBase);
   map.addLayer({ id: 'places', type: 'raster', source: 'places', layout: { visibility: 'none' } }, firstBase);
-  // Bâtiments en 3D (hauteurs des tuiles OpenMapTiles), en plan comme en satellite
+  // Bâtiments en 3D avec façades : fenêtres dessinées (motifs intégrés à la carte), hauteurs des tuiles OpenMapTiles
   const vecSrc = Object.keys(map.getStyle().sources).find(k => map.getStyle().sources[k].type === 'vector');
-  if (vecSrc) map.addLayer({
-    id: 'buildings-3d', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 14,
-    paint: {
-      'fill-extrusion-color': '#d8d4cc',
-      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 7],
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0.95
-    }
-  });
+  if (vecSrc) {
+    addFacadeImages();
+    const tall = ['>=', ['get', 'render_height'], 18];
+    const bldg = (id, filter, pattern) => map.addLayer({
+      id, type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 14, filter,
+      paint: {
+        'fill-extrusion-pattern': pattern,
+        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 7],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': 1
+      }
+    });
+    bldg('buildings-low', ['any', ['!', ['has', 'render_height']], ['<', ['get', 'render_height'], 18]], 'facade-house');
+    bldg('buildings-tall', ['all', ['has', 'render_height'], tall], 'facade-glass');
+  }
   map.addSource('communes', { type: 'geojson', data: state.geo });
   map.addSource('commune-hi', { type: 'geojson', data: EMPTY });
   map.addSource('overview', { type: 'geojson', data: overviewData() });
