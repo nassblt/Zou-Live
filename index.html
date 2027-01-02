@@ -147,6 +147,12 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 #trip.wideLine .tt{max-height:calc(100vh - 400px)}
 @media (max-width:600px){#trip.wideLine{max-height:calc(100vh - 80px)}#trip.wideLine .tt{max-height:calc(100vh - 380px)}}
 #lineRes td.none{color:var(--mut);opacity:.6}
+#lineRes tr.cityRow th.city{position:sticky;left:0;z-index:2;text-align:left;background:var(--bg);color:var(--acc);font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding-top:10px;border-bottom:1px solid var(--line)}
+#lineSum[hidden]{display:none}
+#lineSum{display:flex;flex-direction:column;gap:2px;margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer}
+#lineSum .rowLink{font-size:12px;font-weight:700;color:var(--acc)}
+#trip.lineMini.wideLine{max-height:none}
+#trip.lineMini #tabLine > .fld,#trip.lineMini #lineGo,#trip.lineMini #lineRes{display:none}
 #lineRes .stopLink{border:0;background:none;color:var(--tx);font:inherit;font-size:13px;font-weight:600;padding:0;cursor:pointer;text-align:left}
 #lineRes .stopLink:hover{color:var(--acc);text-decoration:underline}
 @media (max-width:600px){#trip{left:8px;right:8px;width:auto;top:calc(66px + env(safe-area-inset-top));max-height:calc(100vh - 66px - 240px)}}
@@ -197,6 +203,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <div id="tabLine" class="body" hidden>
     <div class="fld"><span class="lineIco" aria-hidden="true">🚌</span><input id="lineIn" list="lines" placeholder="Numéro de ligne, ex. 400" autocomplete="off" aria-label="Numéro de ligne"></div>
     <button id="lineGo" class="bigBtn" type="button">Afficher la ligne</button>
+    <div id="lineSum" hidden></div>
     <div id="lineRes"></div>
   </div>
 </div>

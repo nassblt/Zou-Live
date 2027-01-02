@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.14.0
+- Ligne : cliquer le nom d'un arrêt du tableau centre la carte sur cet arrêt (repère bleu, zoom 16). Le volet se réduit pendant ce temps à un résumé « Rouvrir le tableau ». Un clic sur le résumé rouvre le tableau complet.
+- Tableau d'horaires : les arrêts sont regroupés par ville (une ligne de titre par commune traversée, dans l'ordre de passage du bus).
+- Sens de circulation : chaque sens est nommé par ses villes de départ et d'arrivée (par exemple « Manosque → Veynes »).
+
 ## 2.13.0
 - Ligne : recherche d'un numéro = tableau complet d'horaires. Un bloc par sens de circulation, avec tous les arrêts du sens dans l'ordre et une colonne par course.
 - Le tableau suit le jour choisi (calendrier) : seules les courses qui roulent ce jour-là apparaissent. « · » indique un arrêt non desservi par la course.

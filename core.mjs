@@ -142,7 +142,11 @@ export function routeTimetable(m, ri, S) {
     const heads = new Map();
     trips.forEach(t => { if (t.headsign) heads.set(t.headsign, (heads.get(t.headsign) || 0) + 1); });
     const label = [...heads.entries()].sort((x, y) => y[1] - x[1])[0];
-    return { dir, label: label ? label[0] : '', stops, courses };
+    // Ville de départ et d'arrivée du sens (première et dernière arrêts rattachés à une commune)
+    const cityOf = si => (m.stops[si].c >= 0 && m.communes[m.stops[si].c] ? m.communes[m.stops[si].c].nom : '');
+    const fromCity = stops.map(cityOf).find(Boolean) || '';
+    const toCity = stops.map(cityOf).reverse().find(Boolean) || '';
+    return { dir, label: label ? label[0] : '', fromCity, toCity, stops, courses };
   });
 }
 export function activeServices(m, S) {

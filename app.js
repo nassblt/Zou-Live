@@ -160,6 +160,7 @@ function setupLayers() {
   map.addSource('stops', { type: 'geojson', data: stopsData(), attribution: 'Horaires : Région Sud (ZOU!) · Positions GPS : My Bus Finder' });
   map.addSource('route-hi', { type: 'geojson', data: EMPTY });
   map.addSource('route-stops', { type: 'geojson', data: EMPTY });
+  map.addSource('stop-hi', { type: 'geojson', data: EMPTY });
   map.addSource('buses', { type: 'geojson', data: EMPTY });
   map.addSource('plan', { type: 'geojson', data: EMPTY });
   map.addSource('plan-pts', { type: 'geojson', data: EMPTY });
@@ -173,6 +174,7 @@ function setupLayers() {
   ['overview-casing', 'overview', 'stops'].forEach(id => map.setLayoutProperty(id, 'visibility', 'none'));
   map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, paint: { 'circle-radius': 3.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1 } });
   map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: { 'circle-radius': 4.8, 'circle-color': '#ffffff', 'circle-stroke-color': '#1f2937', 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'stop-hi', type: 'circle', source: 'stop-hi', paint: { 'circle-radius': 10, 'circle-color': '#2563eb', 'circle-opacity': 0.35, 'circle-stroke-color': '#2563eb', 'circle-stroke-width': 2.5 } });
   // Itinéraire choisi : bus en couleur de ligne, marche en pointillés
   map.addLayer({ id: 'plan-casing', type: 'line', source: 'plan', filter: ['!=', ['get', 'w'], 1], layout: round, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.9 } });
   map.addLayer({ id: 'plan-bus', type: 'line', source: 'plan', filter: ['!=', ['get', 'w'], 1], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6, 'line-opacity': 0.95 } });
@@ -232,8 +234,10 @@ function drawRoute(ri) {
   if (ri === null || ri === undefined) {
     state.map.getSource('route-hi').setData(EMPTY);
     state.map.getSource('route-stops').setData(EMPTY);
+    state.map.getSource('stop-hi').setData(EMPTY);
     return;
   }
+  state.map.getSource('stop-hi').setData(EMPTY);
   const m = state.m, route = m.routes[ri];
   const shapes = new Set(); let rep = null;
   for (const t of (m.routeTrips[ri] || [])) { if (t.shapeIdx >= 0) shapes.add(t.shapeIdx); if (!rep || t.st.length > rep.st.length) rep = t; }
@@ -248,6 +252,13 @@ function drawRoute(ri) {
     const narrow = matchMedia('(max-width:600px)').matches;
     state.map.fitBounds([[w, s], [e, n]], { padding: { top: 70, bottom: 70, left: narrow ? 40 : 430, right: 40 }, maxZoom: 14, duration: 600 });
   }
+}
+// Arrêt choisi dans le tableau d'une ligne : repère sur la carte, vue centrée dessus
+function focusStop(si) {
+  const s = state.m.stops[si];
+  state.map.getSource('stop-hi').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { si }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } }] });
+  const narrow = matchMedia('(max-width:600px)').matches;
+  state.map.flyTo({ center: [s.lon, s.lat], zoom: Math.max(state.map.getZoom(), 16), duration: 800, padding: { top: 70, bottom: 70, left: narrow ? 40 : 430, right: 40 } });
 }
 function setHi(c) {
   const feat = c === null || c === undefined ? null : state.geo.features.find(f => f.properties.i === c);
@@ -709,7 +720,7 @@ function toggleTrip(force) {
     fillPlaces();
     initWhen();
     setFormOpen(!state.plans);
-  } else { clearPlan(); drawRoute(null); el.classList.remove('mini'); }
+  } else { clearPlan(); drawRoute(null); el.classList.remove('mini'); expandLine(); }
 }
 // Onglets : Itinéraire / Ligne
 function showTab(name) {
@@ -728,6 +739,7 @@ function showLine(text) {
   const ri = m.routes.findIndex(r => norm(r.short) === k);
   if (ri < 0) { res.innerHTML = `<div class="muted">Ligne introuvable : « ${esc(text)} ». Choisissez un numéro dans la liste.</div>`; drawRoute(null); state.line = null; return; }
   state.line = { ri, date: ymdInput(ymdOf(Date.now())), dir: undefined };
+  expandLine();
   drawRoute(ri);
   renderLine();
 }
@@ -743,14 +755,29 @@ function renderLine() {
   const cur = dirs.find(d => d.dir === L.dir);
   const maxYmd = state.maxYmd || ymd;
   const dateIn = `<input type="date" id="lineD" value="${L.date}" min="${ymdInput(ymdOf(Date.now()))}" max="${ymdInput(maxYmd)}" aria-label="Jour">`;
-  const opts = dirs.map(d => `<option value="${d.dir}"${d.dir === cur.dir ? ' selected' : ''}>Vers ${esc(d.label || 'terminus')} · ${d.stops.length} arrêts · ${d.courses.length} course${d.courses.length > 1 ? 's' : ''}</option>`).join('');
+  const dirTitle = d => (d.fromCity && d.toCity && d.fromCity !== d.toCity ? `${d.fromCity} → ${d.toCity}` : `Vers ${d.label || 'terminus'}`);
+  const opts = dirs.map(d => `<option value="${d.dir}"${d.dir === cur.dir ? ' selected' : ''}>${esc(dirTitle(d))} · ${d.stops.length} arrêts · ${d.courses.length} course${d.courses.length > 1 ? 's' : ''}</option>`).join('');
   const controls = `<div class="ttCtl"><label>Jour${dateIn}</label><label>Sens de circulation<select id="linePat">${opts}</select></label></div>`;
   let table;
   if (!cur.courses.length) {
     table = `<div class="muted">Aucune course dans ce sens ce jour-là. Choisissez un autre jour ou un autre sens.</div>`;
   } else {
     const thead = `<tr><th class="s">Arrêt</th>${cur.courses.map((c, i) => `<th title="Course ${i + 1} : ${esc(c.trip.headsign || '')}">${fmtSec(c.trip.dep[0])}</th>`).join('')}</tr>`;
-    const rows = cur.stops.map((si, j) => `<tr><th class="s"><button type="button" class="stopLink" data-si="${si}">${esc(m.stops[si].name)}</button></th>${cur.courses.map(c => (c.times[j] === null ? '<td class="none">·</td>' : `<td>${fmtSec(c.times[j])}</td>`)).join('')}</tr>`).join('');
+    // Lignes de regroupement : une par ville traversée (un arrêt sans commune reste dans la ville précédente)
+    const span = cur.courses.length + 1;
+    let city = -1, rows = '';
+    cur.stops.forEach((si, j) => {
+      const c = m.stops[si].c;
+      if (c >= 0 && c !== city) {
+        city = c;
+        const nom = m.communes[c] ? m.communes[c].nom : 'Commune non précisée';
+        rows += `<tr class="cityRow"><th class="city" colspan="${span}">${esc(nom)}</th></tr>`;
+      } else if (city < 0 && j === 0) {
+        city = -1;
+        rows += `<tr class="cityRow"><th class="city" colspan="${span}">Commune non précisée</th></tr>`;
+      }
+      rows += `<tr><th class="s"><button type="button" class="stopLink" data-si="${si}">${esc(m.stops[si].name)}</button></th>${cur.courses.map(cr => (cr.times[j] === null ? '<td class="none">·</td>' : `<td>${fmtSec(cr.times[j])}</td>`)).join('')}</tr>`;
+    });
     table = `<div class="muted ttNote">${cur.courses.length} course${cur.courses.length > 1 ? 's' : ''} ce jour-là · horaires théoriques à chaque arrêt (· = non desservi)</div>` +
       `<div class="tt"><table><thead>${thead}</thead><tbody>${rows}</tbody></table></div>`;
   }
@@ -767,11 +794,27 @@ $('tripGo').addEventListener('click', runTrip);
 $('lineGo').addEventListener('click', () => showLine($('lineIn').value));
 $('lineIn').addEventListener('change', () => showLine($('lineIn').value));
 $('lineIn').addEventListener('keydown', e => { if (e.key === 'Enter') showLine($('lineIn').value); });
+// Clic sur un arrêt du tableau : le volet se réduit au résumé et la carte montre l'arrêt
+function showStopOnMap(si) {
+  const s = state.m.stops[si], cityIdx = s.c;
+  const city = cityIdx >= 0 && state.m.communes[cityIdx] ? state.m.communes[cityIdx].nom : '';
+  state.line.stop = si;
+  $('trip').classList.add('lineMini');
+  $('lineSum').hidden = false;
+  $('lineSum').innerHTML = `<b>${esc(s.name)}</b>` + (city ? `<span class="muted">${esc(city)}</span>` : '') + `<span class="rowLink">Rouvrir le tableau</span>`;
+  focusStop(si);
+}
+// Rouvre le volet complet du tableau de la ligne
+function expandLine() {
+  $('trip').classList.remove('lineMini');
+  $('lineSum').hidden = true;
+}
+$('lineSum').addEventListener('click', () => expandLine());
 $('lineRes').addEventListener('click', e => {
   const st = e.target.closest('[data-si]');
-  if (st) return openStop(+st.dataset.si);
+  if (st) return showStopOnMap(+st.dataset.si);
   if (!e.target.closest('#lineClear')) return;
-  drawRoute(null); $('lineRes').innerHTML = ''; $('lineIn').value = ''; state.line = null;
+  expandLine(); drawRoute(null); $('lineRes').innerHTML = ''; $('lineIn').value = ''; state.line = null;
 });
 $('lineRes').addEventListener('change', e => {
   if (!state.line) return;
