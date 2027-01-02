@@ -161,9 +161,9 @@ export function score(r) {
 }
 
 // Meilleur candidat d'un tronçon (départ → arrêts d'arrivée), selon le classement
-function bestLeg(m, conns, foot, sources, targets, banned) {
+function bestLeg(m, conns, foot, sources, targets, banned, K = MAX_RIDES) {
   let best = null, bestScore = Infinity;
-  for (const c of searchRounds(m, conns, foot, sources, targets, banned)) {
+  for (const c of searchRounds(m, conns, foot, sources, targets, banned, K)) {
     const legs = toLegs(m, c.segs);
     const buses = legs.filter(l => l.kind === 'bus').length;
     const sc = c.arrive + Math.max(0, buses - 1) * RIDE_PENALTY_MS;
@@ -178,10 +178,11 @@ export function planJourney(m, startMs, places, opts = {}) {
   const foot = footpaths(m);
   const conns = opts.conns || buildConnections(m, startMs);
   const banned = opts.banned || new Set();
+  const K = opts.maxRides || MAX_RIDES;
   let sources = places[0].stops.map(si => ({ si, t: startMs, transfer: false }));
   const allSegs = [];
   for (let k = 1; k < places.length; k++) {
-    const r = bestLeg(m, conns, foot, sources, new Set(places[k].stops), banned);
+    const r = bestLeg(m, conns, foot, sources, new Set(places[k].stops), banned, K);
     if (!r) return null;
     allSegs.push(...r.segs);
     const last = r.segs.length ? r.segs[r.segs.length - 1].to : r.start;
@@ -218,4 +219,24 @@ export function planOptions(m, startMs, places, count = 3) {
     out.push(r);
   }
   return out.sort((a, b) => score(a) - score(b));
+}
+
+// Liste d'horaires, comme Maps : le premier trajet part au plus tôt à partir de l'heure choisie,
+// puis chaque trajet suivant part après le précédent. La liste est donc en ordre croissant de départ.
+// allowed : ensemble facultatif d'index de lignes (seules ces lignes sont utilisées).
+export function planTimeline(m, startMs, places, { maxRides = MAX_RIDES, allowed = null, count = 8 } = {}) {
+  let conns = buildConnections(m, startMs);
+  if (allowed) conns = conns.filter(c => allowed.has(m.trips[c.trip].r));
+  const out = [], seen = new Set();
+  let t = startMs;
+  for (let guard = 0; guard < count * 4 && out.length < count; guard++) {
+    const r = planJourney(m, t, places, { conns, maxRides });
+    if (!r) break;
+    t = r.departMs + 1000;
+    const key = r.legs.filter(l => l.kind === 'bus').map(l => l.trip).join('|') || 'marche';
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out;
 }

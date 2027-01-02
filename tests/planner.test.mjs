@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createModel, midnightEpoch, hhmm } from '../core.mjs';
-import { planJourney, planOptions } from '../planner.mjs';
+import { planJourney, planOptions, planTimeline } from '../planner.mjs';
 
 const DAY = '20270105';                       // un mardi
 const at = (h, mi) => midnightEpoch(DAY) + (h * 60 + mi) * 60e3;
@@ -103,4 +103,27 @@ test('les options ne dépassent jamais 3 bus et restent dans les 90 min du meill
   assert.ok(opts.length >= 1);
   for (const o of opts) assert.ok(o.buses <= 3);
   for (const o of opts) assert.ok(o.arriveMs <= opts[0].arriveMs + 90 * 60e3 || o === opts[0]);
+});
+
+test('liste d\'horaires : départs en ordre croissant, à partir de l\'heure choisie', () => {
+  const m = model();
+  const opts = planTimeline(m, at(7, 50), [place(m, 0), place(m, 3)]);
+  assert.ok(opts.length >= 1);
+  assert.equal(hhmm(opts[0].departMs), '08:00', 'le plus rapide part à 08:00 (correspondance en B)');
+  for (let i = 1; i < opts.length; i++) assert.ok(opts[i].departMs > opts[i - 1].departMs, 'ordre croissant');
+});
+
+test('limite de correspondances : avec 1 bus maximum, seul le direct est proposé', () => {
+  const m = model();
+  const opts = planTimeline(m, at(7, 50), [place(m, 0), place(m, 3)], { maxRides: 1 });
+  assert.ok(opts.length >= 1);
+  for (const o of opts) assert.equal(o.buses, 1);
+  assert.equal(hhmm(opts[0].departMs), '07:58', 'le direct T3 part à 07:58 (son premier arrêt)');
+});
+
+test('filtre de lignes : seules les lignes autorisées sont utilisées', () => {
+  const m = model();
+  const r2 = m.routes.findIndex(r => r.short === '2');   // T2 uniquement
+  const opts = planTimeline(m, at(7, 50), [place(m, 0), place(m, 3)], { allowed: new Set([r2]) });
+  assert.equal(opts.length, 0, 'aucun trajet A→D sans les lignes 1 et 3');
 });

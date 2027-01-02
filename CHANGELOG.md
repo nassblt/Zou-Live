@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.0
+- Itinéraire : la recherche propose une liste de départs, du plus tôt au plus tard à partir de l'heure choisie (par exemple Carpentras → Châteauneuf-de-Gadagne à 13 h : 13 h 50, 14 h 15, 14 h 30…), avec des trajets différents (par Avignon ou par L'Isle-sur-la-Sorgue).
+- Filtres : correspondances (direct, une correspondance au maximum, toutes), « Les plus courts » (à 10 min près du plus rapide), et choix des lignes à utiliser. La liste reste toujours en ordre croissant de départ. Étiquettes « Le plus rapide » et « Moins de correspondances ».
+- Réduction du panneau : le clic qui réduit le panneau n'atteint plus la carte (plus de sélection de commune par erreur).
+- Calendrier vérifié : chaque course n'est proposée que les jours où son calendrier la fait rouler (semaine, week-end, jours précis, exceptions de dates).
+
 ## 2.11.0
 - Itinéraire : nouvelle mise en page type Google Maps. Départ et arrivée empilés, bouton d'inversion à droite entre les deux, « + Ajouter une étape » en bas, et chaque étape ajoutée apparaît entre le départ et l'arrivée. Boutons bleus plus grands.
 - Itinéraire : « Partir le… » remplace « Partir à… » : choix du jour dans le calendrier (limité aux dates couvertes par les horaires) et de l'heure. Un trajet affiche son jour.

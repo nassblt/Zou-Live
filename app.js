@@ -3,7 +3,7 @@
 import { fleetOf } from './fleet.mjs';
 import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
 import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf } from './core.mjs';
-import { planOptions } from './planner.mjs';
+import { planTimeline } from './planner.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -211,6 +211,7 @@ function bindMapEvents() {
   const map = state.map;
   const hitLayers = ['buses', 'bus-dots', 'route-stops', 'stops', 'overview', 'communes'];
   map.on('click', e => {
+    if (Date.now() - (state.eatClickAt || 0) < 700) return;   // clic pour réduire le panneau : on ignore
     const hit = layer => map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
     const bus = hit('buses') || hit('bus-dots'); if (bus) return openBus(bus.properties.key);
     const rs = hit('route-stops') || hit('stops'); if (rs) return openStop(+rs.properties.si);
@@ -559,20 +560,27 @@ function runTrip() {
   const places = found.map(f => f.place);
   const fixes = found.map((f, i) => (f.exact ? null : `« ${typed[i]} » → ${f.place.name}`)).filter(Boolean);
   setTimeout(() => {
-    const startMs = startMsFromInput();
-    const opts = planOptions(state.m, startMs, places, 3);
-    if (!opts.length) {
-      msg.textContent = 'Aucun itinéraire trouvé pour ce moment (12 h au maximum).';
-      state.plans = null; clearPlan(); $('tripRes').innerHTML = ''; $('tripSum').hidden = true;
-      return;
-    }
-    msg.textContent = '';
-    state.plans = opts; state.planSel = 0;
-    state.planMeta = { from: places[0].name, to: places[places.length - 1].name, startMs, fixes };
-    setFormOpen(false);
+    state.search = { places, fixes, startMs: startMsFromInput(), maxRides: 3, shortest: false, lines: new Set(), universe: null };
+    state.planSel = 0;
     $('trip').classList.remove('mini');
-    showPlan(0);
+    searchNow();
   }, 20);
+}
+// Relance la recherche avec les filtres courants ; la liste reste en ordre croissant de départ
+function searchNow() {
+  const s = state.search, m = state.m;
+  $('tripMsg').textContent = '';
+  const allowed = s.lines.size ? new Set(m.routes.flatMap((r, i) => (s.lines.has(r.short) ? [i] : []))) : null;
+  const all = planTimeline(m, s.startMs, s.places, { maxRides: s.maxRides, allowed });
+  if (!allowed) s.universe = [...new Set(all.flatMap(o => o.legs.filter(l => l.kind === 'bus').map(l => l.route.short)))].sort((x, y) => x.localeCompare(y, 'fr', { numeric: true }));
+  const dur = o => o.arriveMs - o.departMs;
+  const minDur = all.length ? Math.min(...all.map(dur)) : 0;
+  const shown = s.shortest ? all.filter(o => dur(o) <= minDur + 10 * 60e3) : all;
+  state.planMeta = { from: s.places[0].name, to: s.places[s.places.length - 1].name, startMs: s.startMs, fixes: s.fixes };
+  state.planSel = 0;
+  setFormOpen(false);
+  if (shown.length) { state.plans = shown; showPlan(0); }
+  else { clearPlan(); renderPlans(); }
 }
 // Tracé réel d'un bus entre deux arrêts : la forme GTFS de la course (suit les routes), coupée aux arrêts
 function busPath(l) {
@@ -630,46 +638,68 @@ function dayLabel(ms) {
 function badgeHtml(route) {
   return `<span class="badge" style="background:#${esc(route.color)};color:#${esc(route.text)}">${esc(route.short)}</span>`;
 }
+function renderFilters(s) {
+  const m = state.m;
+  const mr = [[1, 'Direct'], [2, '1 correspondance max.'], [3, 'Toutes']];
+  const chips = (s.universe || []).map(sh => {
+    const r = m.routes.find(x => x.short === sh), on = s.lines.has(sh);
+    return `<button type="button" class="lchip${on ? ' on' : ''}" data-line="${esc(sh)}" style="--c:#${esc(r ? r.color : '1f6feb')};--t:#${esc(r ? r.text : 'ffffff')}">${esc(sh)}</button>`;
+  }).join('');
+  return `<div class="filters">` +
+    `<div class="frow">${mr.map(([v, l]) => `<button type="button" class="fchip${s.maxRides === v ? ' on' : ''}" data-maxrides="${v}">${l}</button>`).join('')}` +
+    `<button type="button" class="fchip${s.shortest ? ' on' : ''}" data-shortest="1">Les plus courts</button></div>` +
+    (chips ? `<div class="flab">Lignes à utiliser (aucune sélection = toutes les lignes)</div><div class="frow">${chips}</div>` : '') +
+    `</div>`;
+}
 function renderPlans() {
-  const m = state.m, list = state.plans || [], i = state.planSel || 0, p = list[i], meta = state.planMeta || {};
-  if (!p) return;
+  const m = state.m, list = state.plans || [], i = state.planSel || 0, p = list[i], meta = state.planMeta || {}, s = state.search;
   const dur = o => fmtDur(o.arriveMs - o.departMs);
   const busWord = o => (o.buses > 1 ? o.buses + ' bus' : '1 bus');
-  // Résumé (formulaire réduit)
-  const mini = $('trip').classList.contains('mini');
-  $('tripSum').innerHTML = `<div class="sumRoute">${esc(meta.from || '')} → ${esc(meta.to || '')}</div>` +
-    `<div class="muted">${dayLabel(p.departMs)} · ${hhmm(p.departMs)} → ${hhmm(p.arriveMs)} · ${dur(p)} · ${busWord(p)}</div>` +
-    (mini ? `<div class="muted sumHint">Cliquez ici pour voir le détail</div>` : '') +
-    `<button type="button" class="editBtn" data-act="edit">Modifier</button>`;
-  $('tripSum').hidden = !$('tripForm').hidden;
-  // Options
+  if (p) {
+    $('tripSum').innerHTML = `<div class="sumRoute">${esc(meta.from || '')} → ${esc(meta.to || '')}</div>` +
+      `<div class="muted">${dayLabel(p.departMs)} · ${hhmm(p.departMs)} → ${hhmm(p.arriveMs)} · ${dur(p)} · ${busWord(p)}</div>` +
+      ($('trip').classList.contains('mini') ? `<div class="muted sumHint">Cliquez ici pour voir le détail</div>` : '') +
+      `<button type="button" class="editBtn" data-act="edit">Modifier</button>`;
+  }
+  $('tripSum').hidden = !p || !$('tripForm').hidden;
+  const filters = s ? renderFilters(s) : '';
+  const fixes = meta.fixes && meta.fixes.length ? `<div class="muted fixnote">Lieux reconnus : ${meta.fixes.map(esc).join(' ; ')}</div>` : '';
+  if (!list.length) {
+    const hint = s && s.lines.size ? ' Aucun trajet n’utilise seulement ces lignes : ajoutez les lignes de correspondance, ou désélectionnez-les.' : '';
+    $('tripRes').innerHTML = filters + `<div class="muted" style="margin-top:10px">Aucun itinéraire trouvé pour ce moment avec ces filtres (12 h au maximum).${hint}</div>`;
+    return;
+  }
+  const mins = o => o.arriveMs - o.departMs;
+  const fastest = list.reduce((bi, o, k) => (mins(o) < mins(list[bi]) ? k : bi), 0);
+  const minBus = Math.min(...list.map(o => o.buses)), maxBus = Math.max(...list.map(o => o.buses));
   const opts = list.map((o, k) => {
     const badges = o.legs.filter(l => l.kind === 'bus').map(l => badgeHtml(l.route)).join(' ');
+    const tags = [k === fastest ? 'Le plus rapide' : '', (minBus < maxBus && o.buses === minBus && k !== fastest) ? 'Moins de correspondances' : ''].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
     return `<button class="opt${k === i ? ' sel' : ''}" data-plan="${k}" type="button">` +
-      `<span class="oh">${k === 0 ? 'Recommandé' : 'Autre trajet'}</span>` +
       `<span class="ot">${hhmm(o.departMs)} → ${hhmm(o.arriveMs)}</span>` +
       `<span class="muted">${dur(o)} · ${busWord(o)}</span>` +
+      (tags ? `<span class="tags">${tags}</span>` : '') +
       `<span class="badges">${badges || '<span class="muted">à pied</span>'}</span></button>`;
   }).join('');
-  // Étapes détaillées
   let steps = '';
-  for (const l of p.legs) {
-    if (l.wait >= 60) steps += `<li class="st wait"><span class="t"></span><span class="rl"></span><span class="c">Attente ${fmtDur(l.wait * 1000)} à ${esc(m.stops[l.from].name)}</span></li>`;
-    if (l.kind === 'bus') {
-      const head = m.trips[l.trip].headsign ? `<div class="muted">Direction ${esc(m.trips[l.trip].headsign)}</div>` : '';
-      steps += `<li class="st"><span class="t">${hhmm(l.dep)}</span><span class="rl"><i></i></span><span class="c">` +
-        `<div>${badgeHtml(l.route)} Monter à <b>${esc(m.stops[l.from].name)}</b></div>${head}` +
-        `<div>Descendre à <b>${esc(m.stops[l.to].name)}</b>, ${hhmm(l.arr)} · ${l.stopCount} arrêt${l.stopCount > 1 ? 's' : ''} · ${fmtDur(l.arr - l.dep)}</div></span></li>`;
-    } else {
-      const same = m.stops[l.from].name === m.stops[l.to].name;
-      steps += `<li class="st walk"><span class="t">${hhmm(l.dep)}</span><span class="rl"></span><span class="c muted">` +
-        (same ? `Changer d’arrêt à pied (${fmtDur(l.arr - l.dep)})` : `Marcher ${fmtDur(l.arr - l.dep)} jusqu’à ${esc(m.stops[l.to].name)}`) + `</span></li>`;
+  if (p) {
+    for (const l of p.legs) {
+      if (l.wait >= 60) steps += `<li class="st wait"><span class="t"></span><span class="rl"></span><span class="c">Attente ${fmtDur(l.wait * 1000)} à ${esc(m.stops[l.from].name)}</span></li>`;
+      if (l.kind === 'bus') {
+        const head = m.trips[l.trip].headsign ? `<div class="muted">Direction ${esc(m.trips[l.trip].headsign)}</div>` : '';
+        steps += `<li class="st"><span class="t">${hhmm(l.dep)}</span><span class="rl"><i></i></span><span class="c">` +
+          `<div>${badgeHtml(l.route)} Monter à <b>${esc(m.stops[l.from].name)}</b></div>${head}` +
+          `<div>Descendre à <b>${esc(m.stops[l.to].name)}</b>, ${hhmm(l.arr)} · ${l.stopCount} arrêt${l.stopCount > 1 ? 's' : ''} · ${fmtDur(l.arr - l.dep)}</div></span></li>`;
+      } else {
+        const same = m.stops[l.from].name === m.stops[l.to].name;
+        steps += `<li class="st walk"><span class="t">${hhmm(l.dep)}</span><span class="rl"></span><span class="c muted">` +
+          (same ? `Changer d’arrêt à pied (${fmtDur(l.arr - l.dep)})` : `Marcher ${fmtDur(l.arr - l.dep)} jusqu’à ${esc(m.stops[l.to].name)}`) + `</span></li>`;
+      }
     }
+    steps += `<li class="st end"><span class="t">${hhmm(p.arriveMs)}</span><span class="rl"><i></i></span><span class="c"><b>Arrivée</b> à ${esc(meta.to || '')}</span></li>`;
   }
-  steps += `<li class="st end"><span class="t">${hhmm(p.arriveMs)}</span><span class="rl"><i></i></span><span class="c"><b>Arrivée</b> à ${esc(meta.to || '')}</span></li>`;
-  const fixes = meta.fixes && meta.fixes.length ? `<div class="muted fixnote">Lieux reconnus : ${meta.fixes.map(esc).join(' ; ')}</div>` : '';
-  const head = list.length > 1 ? '<div class="secTitle">Trajets proposés</div>' : '';
-  $('tripRes').innerHTML = `${fixes}${head}<div class="opts">${opts}</div><div class="secTitle">Détail du trajet</div><ol class="tl">${steps}</ol>`;
+  $('tripRes').innerHTML = `${fixes}${filters}<div class="secTitle">Départs, du plus tôt au plus tard</div><div class="opts">${opts}</div>` +
+    (p ? `<div class="secTitle">Détail du trajet</div><ol class="tl">${steps}</ol>` : '');
 }
 function toggleTrip(force) {
   const el = $('trip');
@@ -721,8 +751,14 @@ $('lineRes').addEventListener('click', e => {
 });
 $('trip').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id !== 'lineIn') runTrip(); });
 $('tripRes').addEventListener('click', e => {
-  const b = e.target.closest('[data-plan]');
-  if (b) showPlan(+b.dataset.plan);
+  const s = state.search;
+  const opt = e.target.closest('[data-plan]');
+  if (opt) return showPlan(+opt.dataset.plan);
+  const mr = e.target.closest('[data-maxrides]');
+  if (mr && s) { s.maxRides = +mr.dataset.maxrides; return searchNow(); }
+  if (e.target.closest('[data-shortest]') && s) { s.shortest = !s.shortest; return searchNow(); }
+  const ln = e.target.closest('[data-line]');
+  if (ln && s) { const k = ln.dataset.line; if (s.lines.has(k)) s.lines.delete(k); else s.lines.add(k); return searchNow(); }
 });
 // Clic sur le résumé : affiche le détail ; bouton Modifier : rouvre le formulaire
 $('tripSum').addEventListener('click', e => {
@@ -735,6 +771,7 @@ document.addEventListener('pointerdown', e => {
   if (!el.classList.contains('show') || el.classList.contains('mini') || !state.plans) return;
   if (el.contains(e.target) || (e.target.closest && e.target.closest('#tripBtn'))) return;
   el.classList.add('mini');
+  state.eatClickAt = Date.now();   // le clic qui suit ce geste ne doit pas toucher la carte
   renderPlans();
 });
 
