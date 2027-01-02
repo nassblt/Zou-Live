@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.17.1
+- Bus en volume : les bus reprennent la livrée des bus (caisse blanche, bande bleue, bandeau de vitres) au lieu de la couleur de leur ligne. Ils ont des proportions de bus (environ 12 m de long, 2,5 m de large, 3,2 m de haut).
+
 ## 2.17.0
 - Vitesse des bus : entre deux arrêts, chaque bus suit un profil de vitesse calé sur son horaire réel. Il accélère au départ, ralentit dans les virages serrés et les ronds-points (d'après la courbure du tracé), puis arrive à l'heure prévue, en tenant compte du retard connu. Le type de route se reflète dans la durée du trajet : sur autoroute, la vitesse de croisière monte (plafonnée à 120 km/h).
 - Arrêts : chaque arrêt est un petit panneau bleu au logo de bus, visible à partir du zoom 14 (point blanc en dessous). Cliquer le panneau ouvre la fiche de l'arrêt.

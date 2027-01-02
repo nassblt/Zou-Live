@@ -225,7 +225,7 @@ function setupLayers() {
   // Bus en volume, quand la carte est inclinée (remplace le sprite plat, voir syncBusView)
   map.addLayer({
     id: 'bus-3d', type: 'fill-extrusion', source: 'bus-3d', minzoom: 14, layout: { visibility: 'none' },
-    paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': 1 }
+    paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1 }
   });
   // Étiquette de ligne, lisible et toujours droite, sous le bus
   map.addLayer({
@@ -339,7 +339,13 @@ function syncBusView() {
   map.setLayoutProperty('bus-3d', 'visibility', tilted ? 'visible' : 'none');
 }
 // Emprise d'un bus (rectangle orienté selon son cap), en degrés ; L = demi-longueur, W = demi-largeur, en mètres
-function busFootprint(lat, lon, hd, L = 6.5, W = 1.3) {
+// Parties du bus en volume : de bas en haut, plus large pour les bandes (elles dépassent de la caisse)
+const BUS_PARTS = [
+  { c: '#f4f6fa', b: 0, h: 3.2, L: 6.2, W: 1.25 },      // caisse
+  { c: '#1d5fb8', b: 0.9, h: 1.3, L: 6.23, W: 1.27 },   // bande bleue
+  { c: '#1e3a5f', b: 1.9, h: 2.5, L: 6.23, W: 1.27 }    // bandeau de vitres
+];
+function busFootprint(lat, lon, hd, L = 6.2, W = 1.25) {
   const r = hd * Math.PI / 180, fe = Math.sin(r), fn = Math.cos(r), re = Math.cos(r), rn = -Math.sin(r);
   const mLat = 111320, mLon = 111320 * Math.cos(lat * Math.PI / 180);
   const pt = (sx, sy) => [lon + (sx * fe + sy * re) / mLon, lat + (sx * fn + sy * rn) / mLat];
@@ -376,11 +382,14 @@ function frame() {
     feats.push({ type: 'Feature', id: id * 2 + 1, properties: { t: 'l', key, img: ensureLabelImage(v.routeIdx), hd: 0 }, geometry: { type: 'Point', coordinates: c } });
   }
   state.map.getSource('buses').setData({ type: 'FeatureCollection', features: feats });
+  // Bus en volume, aux couleurs de la livrée (caisse blanche, bande bleue, bande de vitres), comme le sprite à plat
   const solids = [];
   for (const f of feats) {
     if (f.properties.t !== 'b') continue;
-    const [lon, lat] = f.geometry.coordinates;
-    solids.push({ type: 'Feature', properties: { key: f.properties.key, c: f.properties.c, h: 3.3 }, geometry: { type: 'Polygon', coordinates: [busFootprint(lat, lon, f.properties.hd)] } });
+    const [lon, lat] = f.geometry.coordinates, hd = f.properties.hd, key = f.properties.key;
+    for (const part of BUS_PARTS) {
+      solids.push({ type: 'Feature', properties: { key, c: part.c, b: part.b, h: part.h }, geometry: { type: 'Polygon', coordinates: [busFootprint(lat, lon, hd, part.L, part.W)] } });
+    }
   }
   state.map.getSource('bus-3d').setData({ type: 'FeatureCollection', features: solids });
   if (state.follow) {

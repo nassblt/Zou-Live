@@ -1,6 +1,6 @@
 {
   "name": "zou-live",
-  "version": "2.17.0",
+  "version": "2.17.1",
   "private": true,
   "type": "module",
   "description": "Carte temps réel des lignes ZOU! (Région Sud) - données officielles GTFS / GTFS-RT",
