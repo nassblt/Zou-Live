@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.16.0
+- Bus en volume : quand la carte est inclinée (vue plus réaliste, ou caméra qui suit un bus), les bus apparaissent en volume orienté selon leur cap, au lieu d'un sprite plat. En vue de dessus, ils redeviennent plats. Cliquer un bus en volume ouvre toujours sa fiche.
+
 ## 2.15.1
 - Temps réel : la publication des données ne plante plus quand deux exécutions se chevauchent. En cas de refus, l'exécution repart de la dernière version du dépôt, reconstruit les positions et réessaie (jusqu'à 5 fois). Les positions et retards restent ainsi à jour au lieu de rester bloqués sur une vieille version.
 
