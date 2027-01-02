@@ -167,6 +167,17 @@ function setupLayers() {
   map.addSource('places', { type: 'raster', tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 19 });
   map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } }, firstBase);
   map.addLayer({ id: 'places', type: 'raster', source: 'places', layout: { visibility: 'none' } }, firstBase);
+  // Bâtiments en 3D (hauteurs des tuiles OpenMapTiles), en plan comme en satellite
+  const vecSrc = Object.keys(map.getStyle().sources).find(k => map.getStyle().sources[k].type === 'vector');
+  if (vecSrc) map.addLayer({
+    id: 'buildings-3d', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 14,
+    paint: {
+      'fill-extrusion-color': '#d8d4cc',
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 7],
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+      'fill-extrusion-opacity': 0.95
+    }
+  });
   map.addSource('communes', { type: 'geojson', data: state.geo });
   map.addSource('commune-hi', { type: 'geojson', data: EMPTY });
   map.addSource('overview', { type: 'geojson', data: overviewData() });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.0
+- Bus sur la route : la position GPS ne décale plus un bus de plus de 20 m de son tracé. Au-delà, le bus reste sur sa route au lieu de rouler sur une route voisine.
+- Bâtiments en 3D : les bâtiments sont en volume, selon leur hauteur issue des données de la carte, en plan comme en vue satellite.
+
 ## 2.17.1
 - Bus en volume : les bus reprennent la livrée des bus (caisse blanche, bande bleue, bandeau de vitres) au lieu de la couleur de leur ligne. Ils ont des proportions de bus (environ 12 m de long, 2,5 m de large, 3,2 m de haut).
 

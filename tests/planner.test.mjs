@@ -150,7 +150,11 @@ test('gpsOffset : écart nul quand le GPS est sur le tracé, null quand il en es
   const on = { trip, base, d, ts, lat: sp[0], lon: sp[1] };
   const off = gpsOffset(m, on);
   assert.ok(off && Math.abs(off[0]) < 1e-9 && Math.abs(off[1]) < 1e-9, 'écart nul sur le tracé');
-  assert.equal(gpsOffset(m, { ...on, lat: sp[0] + 0.01 }), null, 'GPS à plus de 300 m du tracé ignoré');
+  // GPS à environ 1,1 km du tracé : pas de décalage, le bus reste sur sa route
+  assert.deepEqual(gpsOffset(m, { ...on, lat: sp[0] + 0.01 }), [0, 0], 'GPS éloigné : bus gardé sur le tracé');
+  // GPS à environ 11 m : décalage conservé
+  const near = gpsOffset(m, { ...on, lat: sp[0] + 0.0001 });
+  assert.ok(Math.abs(near[0] - 0.0001) < 1e-9, 'petit écart GPS conservé');
 });
 
 test('profil de vitesse : respecte l’horaire et ralentit dans un virage serré', () => {

@@ -339,15 +339,19 @@ function vehiclePoint(m, trip, pos) {
 }
 
 // Position estimée d'un véhicule à nowMs, sur le tracé de la route (null hors service)
-// Écart entre une position GPS et la position théorique de sa course à l'instant de la mesure.
-// Renvoie null si le bus n'est pas sur le tracé de sa course (écart > ~330 m) ou si l'information manque.
+// Écart entre une position GPS et la position sur le tracé de sa course à l'instant de la mesure.
+// Le bus reste sur la route : l'écart est limité à 20 m (erreur GPS). Au-delà, le GPS est sans doute sur une
+// route voisine ou une autre course : on garde la position sur le tracé, sans décalage.
+export const MAX_GPS_OFFSET_M = 20;
 export function gpsOffset(m, v) {
   if (!v.trip || !v.d || v.base == null || v.ts == null || v.lat == null) return null;
   const sp = vehicleLatLon(m, v, v.ts);
   if (!sp) return null;
-  const off = [v.lat - sp[0], v.lon - sp[1]];
-  const dist = Math.hypot(off[0], off[1] * Math.cos(v.lat * Math.PI / 180));
-  return dist < 0.003 ? off : null;
+  const mLat = 111320, mLon = 111320 * Math.cos(sp[0] * Math.PI / 180);
+  const off = [(v.lat - sp[0]) * mLat, (v.lon - sp[1]) * mLon];          // en mètres (nord, est)
+  const dist = Math.hypot(off[0], off[1]);
+  const k = dist > MAX_GPS_OFFSET_M ? 0 : 1;
+  return [k * off[0] / mLat, k * off[1] / mLon];                         // en degrés (lat, lon)
 }
 export function vehicleLatLon(m, v, nowMs) {
   if (!v.trip) return null;
