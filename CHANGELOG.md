@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.19.0
+- Bus en 3D : maquette détaillée (caisse arrondie blanche, bande bleue, bandeau de vitres et montants, six roues avec moyeux, phares, feux arrière, climatisation, plaque de ligne à la couleur de la ligne). Visible quand la carte est inclinée ; cliquer un bus en 3D ouvre sa fiche.
+
 ## 2.18.0
 - Bus sur la route : la position GPS ne décale plus un bus de plus de 20 m de son tracé. Au-delà, le bus reste sur sa route au lieu de rouler sur une route voisine.
 - Bâtiments en 3D : les bâtiments sont en volume, selon leur hauteur issue des données de la carte, en plan comme en vue satellite.

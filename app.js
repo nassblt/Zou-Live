@@ -2,6 +2,8 @@
 // communes cliquables, mode « suivre ce bus » depuis l'arrière, panneau d'information.
 import { fleetOf } from './fleet.mjs';
 import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
+import * as THREE from './vendor/three/three.module.js';
+import { busBodyGeometry, lineSignTexture, lineSignGeometry } from './bus3d.mjs';
 import { createModel, applyRT, computeVehicles, vehicleLatLon, gpsOffset, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf, routeTimetable } from './core.mjs';
 import { planTimeline } from './planner.mjs';
 
@@ -186,7 +188,6 @@ function setupLayers() {
   map.addSource('route-stops', { type: 'geojson', data: EMPTY });
   map.addSource('stop-hi', { type: 'geojson', data: EMPTY });
   map.addSource('buses', { type: 'geojson', data: EMPTY });
-  map.addSource('bus-3d', { type: 'geojson', data: EMPTY });
   map.addSource('plan', { type: 'geojson', data: EMPTY });
   map.addSource('plan-pts', { type: 'geojson', data: EMPTY });
   const round = { 'line-join': 'round', 'line-cap': 'round' };
@@ -233,11 +234,8 @@ function setupLayers() {
       'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport'
     }
   });
-  // Bus en volume, quand la carte est inclinée (remplace le sprite plat, voir syncBusView)
-  map.addLayer({
-    id: 'bus-3d', type: 'fill-extrusion', source: 'bus-3d', minzoom: 14, layout: { visibility: 'none' },
-    paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1 }
-  });
+  // Maquette 3D des bus, quand la carte est inclinée (couche personnalisée, voir busModelLayer)
+  map.addLayer(busModelLayer());
   // Étiquette de ligne, lisible et toujours droite, sous le bus
   map.addLayer({
     id: 'bus-labels', type: 'symbol', source: 'buses', filter: ['==', ['get', 't'], 'l'], minzoom: 12,
@@ -251,14 +249,15 @@ function setupLayers() {
 }
 function bindMapEvents() {
   const map = state.map;
-  const hitLayers = ['buses', 'bus-3d', 'bus-dots', 'route-stops', 'stop-icons', 'stops', 'overview', 'communes'];
+  const hitLayers = ['buses', 'bus-dots', 'route-stops', 'stop-icons', 'stops', 'overview', 'communes'];
   map.on('pitch', syncBusView);
   map.on('zoom', syncBusView);
   syncBusView();
   map.on('click', e => {
     if (Date.now() - (state.eatClickAt || 0) < 700) return;   // clic pour réduire le panneau : on ignore
     const hit = layer => map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
-    const bus = hit('buses') || hit('bus-3d') || hit('bus-dots'); if (bus) return openBus(bus.properties.key);
+    const near = nearestBus(e.point); if (near) return openBus(near);
+    const bus = hit('buses') || hit('bus-dots'); if (bus) return openBus(bus.properties.key);
     const rs = hit('route-stops') || hit('stop-icons') || hit('stops'); if (rs) return openStop(+rs.properties.si);
     const ov = hit('overview'); if (ov) return drawRoute(ov.properties.ri);
     const cm = hit('communes'); if (cm) return openCommune(cm.properties.i);
@@ -341,30 +340,72 @@ function idOf(key) {
   if (!state.ids.has(key)) state.ids.set(key, state.nextId++);
   return state.ids.get(key);
 }
-// Vue inclinée : bus en volume ; vue de dessus : sprite plat (le tracé reste le même)
+// Vue inclinée : maquette 3D des bus ; vue de dessus : sprite plat (le tracé reste le même)
 function syncBusView() {
   const map = state.map;
-  if (!map || !map.getLayer('bus-3d')) return;
-  const tilted = map.getPitch() >= 20 && map.getZoom() >= 14;
-  map.setLayoutProperty('buses', 'visibility', tilted ? 'none' : 'visible');
-  map.setLayoutProperty('bus-3d', 'visibility', tilted ? 'visible' : 'none');
+  if (!map || !map.getLayer('buses')) return;
+  state.tilt3d = map.getPitch() >= 20 && map.getZoom() >= 14;
+  map.setLayoutProperty('buses', 'visibility', state.tilt3d ? 'none' : 'visible');
+  map.triggerRepaint();
 }
-// Emprise d'un bus (rectangle orienté selon son cap), en degrés ; L = demi-longueur, W = demi-largeur, en mètres
-// Parties du bus en volume : de bas en haut, plus large pour les bandes (elles dépassent de la caisse)
-const BUS_PARTS = [
-  { c: '#f4f6fa', b: 0, h: 3.2, L: 6.2, W: 1.25 },      // caisse
-  { c: '#1d5fb8', b: 0.9, h: 1.3, L: 6.23, W: 1.27 },   // bande bleue
-  { c: '#1e3a5f', b: 1.9, h: 2.5, L: 6.23, W: 1.27 }    // bandeau de vitres
-];
-function busFootprint(lat, lon, hd, L = 6.2, W = 1.25) {
-  const r = hd * Math.PI / 180, fe = Math.sin(r), fn = Math.cos(r), re = Math.cos(r), rn = -Math.sin(r);
-  const mLat = 111320, mLon = 111320 * Math.cos(lat * Math.PI / 180);
-  const pt = (sx, sy) => [lon + (sx * fe + sy * re) / mLon, lat + (sx * fn + sy * rn) / mLat];
-  return [pt(L, W), pt(L, -W), pt(-L, -W), pt(-L, W), pt(L, W)];
+// Bus le plus proche d'un clic en vue inclinée (la maquette n'est pas une couche cliquable)
+function nearestBus(point) {
+  if (!state.tilt3d || !state.bus3dList) return null;
+  let best = null, bd = 60;
+  for (const b of state.bus3dList) {
+    const q = state.map.project([b.lon, b.lat]), d = Math.hypot(q.x - point.x, q.y - point.y);
+    if (d < bd) { bd = d; best = b.key; }
+  }
+  return best;
+}
+// Couche personnalisée : chaque maquette est placée en Mercator, multiplication faite en double précision
+let BUS_GEO = null, BUS_SIGN = null;
+const signMats = new Map();
+function busModelLayer() {
+  return {
+    id: 'bus-models', type: 'custom', renderingMode: '3d',
+    onAdd(map, gl) {
+      this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
+      this.renderer.autoClear = false;
+      this.scene = new THREE.Scene();
+      this.scene.matrixWorldAutoUpdate = false;
+      this.camera = new THREE.Camera();
+      // Double face : la matrice Mercator retourne l'ordre des faces ; le volume reste fermé, rien ne disparaît
+      this.bodyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      this.items = new Map();
+    },
+    render(gl, matrix) {
+      if (!state.tilt3d || !state.bus3dList) return;
+      if (!BUS_GEO) { BUS_GEO = busBodyGeometry(false); BUS_SIGN = lineSignGeometry(); }
+      const cam = new THREE.Matrix4().fromArray(matrix);
+      const T = new THREE.Matrix4(), S = new THREE.Matrix4(), R = new THREE.Matrix4(), M = new THREE.Matrix4(), P = new THREE.Matrix4();
+      const seen = new Set();
+      for (const b of state.bus3dList) {
+        seen.add(b.key);
+        let it = this.items.get(b.key);
+        if (!it) {
+          if (!signMats.has(b.short)) signMats.set(b.short, new THREE.MeshBasicMaterial({ map: lineSignTexture(b.short, '#' + b.color), side: THREE.DoubleSide }));
+          it = { body: new THREE.Mesh(BUS_GEO, this.bodyMat), sign: new THREE.Mesh(BUS_SIGN, signMats.get(b.short)) };
+          for (const o of [it.body, it.sign]) { o.matrixAutoUpdate = false; o.matrixWorldAutoUpdate = false; this.scene.add(o); }
+          this.items.set(b.key, it);
+        }
+        // Position au sol, cap, échelle mètres → Mercator (y vers le sud, comme la carte)
+        const mc = maplibregl.MercatorCoordinate.fromLngLat([b.lon, b.lat], 0), sc = mc.meterInMercatorCoordinateUnits();
+        T.makeTranslation(mc.x, mc.y, mc.z); S.makeScale(sc, -sc, sc); R.makeRotationZ(-b.hd * Math.PI / 180);
+        M.multiplyMatrices(T, S).multiply(R);
+        P.multiplyMatrices(cam, M);
+        it.body.matrixWorld.copy(P); it.sign.matrixWorld.copy(P);
+      }
+      for (const [k, it] of this.items) if (!seen.has(k)) { this.scene.remove(it.body, it.sign); this.items.delete(k); }
+      this.renderer.resetState();
+      this.renderer.render(this.scene, this.camera);
+    },
+    onRemove() { this.renderer.dispose(); }
+  };
 }
 function frame() {
   if (!state.ready) return;
-  const now = Date.now(), feats = [];
+  const now = Date.now(), feats = [], list3d = [];
   for (const [key, a] of state.anim) {
     const v = a.v, route = state.m.routes[v.routeIdx];
     const fl = fleetOf(route && route.short);
@@ -389,20 +430,13 @@ function frame() {
     a.last = p; a.cur = p;
     const c = [p[1], p[0]];
     const id = idOf(key);
+    list3d.push({ key, lat: p[0], lon: p[1], hd: a.heading, short: route.short, color: route.color, electric: fl.electric });
     feats.push({ type: 'Feature', id: id * 2, properties: { t: 'b', key, img: ensureBusImage(fl.body, fl.electric, v.real), hd: a.heading, c: '#' + route.color }, geometry: { type: 'Point', coordinates: c } });
     feats.push({ type: 'Feature', id: id * 2 + 1, properties: { t: 'l', key, img: ensureLabelImage(v.routeIdx), hd: 0 }, geometry: { type: 'Point', coordinates: c } });
   }
   state.map.getSource('buses').setData({ type: 'FeatureCollection', features: feats });
-  // Bus en volume, aux couleurs de la livrée (caisse blanche, bande bleue, bande de vitres), comme le sprite à plat
-  const solids = [];
-  for (const f of feats) {
-    if (f.properties.t !== 'b') continue;
-    const [lon, lat] = f.geometry.coordinates, hd = f.properties.hd, key = f.properties.key;
-    for (const part of BUS_PARTS) {
-      solids.push({ type: 'Feature', properties: { key, c: part.c, b: part.b, h: part.h }, geometry: { type: 'Polygon', coordinates: [busFootprint(lat, lon, hd, part.L, part.W)] } });
-    }
-  }
-  state.map.getSource('bus-3d').setData({ type: 'FeatureCollection', features: solids });
+  state.bus3dList = list3d;
+  if (state.tilt3d) state.map.triggerRepaint();
   if (state.follow) {
     const a = state.anim.get(state.follow);
     if (!a) { state.follow = null; if (state.panel && state.panel.type === 'bus') renderPanel(); }
