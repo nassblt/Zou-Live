@@ -24,20 +24,8 @@ html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,"Segoe UI",
 #mapMode{right:12px;bottom:calc(128px + env(safe-area-inset-bottom));border:0;background:var(--card);color:var(--tx);font:inherit;font-size:12px;font-weight:700;padding:7px 11px;border-radius:9px;box-shadow:var(--sh);cursor:pointer}
 #legend{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:8px 11px;font-size:12px;color:var(--mut);max-width:260px}
 #tripBtn{border:0;background:var(--acc);color:#fff;font:inherit;font-weight:700;padding:6px 11px;border-radius:9px;cursor:pointer;white-space:nowrap}
-#trip{left:12px;top:calc(66px + env(safe-area-inset-top));width:330px;max-height:calc(100vh - 66px - 170px);overflow:auto;padding:12px 12px 10px;display:none}
 #top .brand{flex:none}#live{min-width:0;overflow:hidden}#liveTxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tripBtn{flex:none}
 #trip.show{display:block}
-#trip label{display:block;font-size:12px;color:var(--mut);margin-top:8px}
-#trip input,#trip select{width:100%;margin-top:3px;padding:7px 9px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit}
-#trip .tripHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
-#trip .vrow{display:flex;gap:6px;align-items:center}
-#trip .vrow input{flex:1}
-#trip .x{border:0;background:var(--bg);color:var(--tx);border-radius:8px;width:30px;height:30px;cursor:pointer}
-#trip .row{display:flex;gap:6px;margin-top:8px}
-#trip .row select{flex:1}
-#trip .row input{flex:1}
-#trip .linkbtn{border:0;background:none;color:var(--acc);padding:6px 0;cursor:pointer;font:inherit;font-size:12px}
-#trip .linkrow{display:flex;gap:14px;margin-top:4px}
 #trip .opts{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 #trip .opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:10px;padding:8px 10px;cursor:pointer;font:inherit;font-size:13px}
 #trip .opt.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
@@ -100,6 +88,42 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 @keyframes drive{from{transform:translateX(-124px)}to{transform:translateX(min(300px,86vw))}}
 @media (prefers-reduced-motion:reduce){.road .lane,.road .bus{animation:none}.road .bus{left:calc(50% - 60px)}}
 @media (max-width:600px){#legend{display:none}#trip{left:8px;right:8px;width:auto;top:calc(66px + env(safe-area-inset-top));max-height:calc(100vh - 66px - 240px)}}
+/* ----- Panneau trajet et ligne (style Google Maps) ----- */
+#trip{left:12px;top:calc(66px + env(safe-area-inset-top));width:400px;max-height:calc(100vh - 66px - 170px);overflow:auto;padding:0 0 12px;display:none;border-radius:16px}
+#trip .tripHead{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 0 10px;position:sticky;top:0;background:var(--card);z-index:2}
+#trip .tabs{display:flex;gap:6px}
+#trip .tab{border:0;background:none;font:inherit;font-size:16px;font-weight:700;color:var(--mut);padding:10px 12px 9px;border-bottom:3px solid transparent;cursor:pointer}
+#trip .tab.on{color:var(--acc);border-bottom-color:var(--acc)}
+#trip .x{border:0;background:var(--bg);color:var(--tx);border-radius:50%;width:40px;height:40px;font-size:16px;cursor:pointer}
+#trip .body{padding:0 14px}
+#fields{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:8px;align-items:center;margin-top:12px}
+#fromField{grid-column:1}#vias{grid-column:1}#toField{grid-column:1}
+#swapBtn{grid-column:2;grid-row:1 / 4;justify-self:center;align-self:center;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--acc);font-size:22px;font-weight:700;cursor:pointer;box-shadow:var(--sh)}
+#vias{display:flex;flex-direction:column;gap:8px}
+#trip .fld{position:relative}
+#trip .fld input{width:100%;height:52px;padding:0 46px 0 44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit;font-size:16px}
+#trip .fld input:focus{outline:2px solid var(--acc);border-color:transparent}
+#trip .fld .pin{position:absolute;left:17px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;z-index:1}
+#trip .pin.a{background:#16a34a}
+#trip .pin.b{background:#dc2626;border-radius:3px}
+#trip .pin.s{background:var(--card);border:2px solid var(--mut)}
+#trip .fld .rm{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--mut);font-size:16px;width:38px;height:38px;border-radius:50%;cursor:pointer}
+#trip .lineIco{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:18px;z-index:1}
+#trip #tabLine .fld input{padding-left:42px}
+#addVia{display:block;width:100%;height:50px;margin-top:10px;border:0;border-radius:12px;background:rgba(31,111,235,.12);color:var(--acc);font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+#whenSel{width:100%;height:50px;margin-top:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit;font-size:16px;padding:0 12px}
+#whenBox[hidden]{display:none}
+#whenBox{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#whenBox input{height:50px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit;font-size:16px;padding:0 10px;width:100%}
+#trip .bigBtn{display:block;width:100%;height:54px;margin-top:12px;border:0;border-radius:14px;background:var(--acc);color:#fff;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
+#trip .bigBtn.ghost{background:var(--bg);color:var(--acc)}
+#lineRes{margin-top:12px}
+#lineRes .lineHead{display:flex;align-items:center;gap:10px;font-size:16px;margin-bottom:6px}
+#trip #tripSum{margin-left:14px;margin-right:14px}
+#trip #tripRes{margin:0 14px}
+#trip #tripMsg{margin:8px 14px 0}
+#trip .editBtn{font-size:16px;height:50px}
+@media (max-width:600px){#trip{left:8px;right:8px;width:auto;top:calc(66px + env(safe-area-inset-top));max-height:calc(100vh - 66px - 240px)}}
 </style>
 </head>
 <body>
@@ -119,23 +143,38 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
   <div class="k"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#16a34a;border:1px solid #fff"></span> pastille verte : véhicule électrique</div>
 </div>
 
-<div id="trip" class="float" role="dialog" aria-label="Itinéraire">
-  <div class="tripHead"><b>Itinéraire</b><button class="x" id="tripClose" type="button" aria-label="Fermer">✕</button></div>
-  <div id="tripForm">
-    <label>Départ<input id="fromIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
-    <div id="vias"></div>
-    <div class="linkrow"><button id="addVia" class="linkbtn" type="button">+ Ajouter une étape</button><button id="swapBtn" class="linkbtn" type="button">⇅ Inverser</button></div>
-    <label>Arrivée<input id="toIn" list="places" placeholder="Arrêt ou commune" autocomplete="off"></label>
-    <div class="row">
-      <select id="whenSel" aria-label="Heure de départ"><option value="now">Partir maintenant</option><option value="time">Partir à…</option></select>
-      <input id="whenT" type="time" aria-label="Heure de départ" hidden>
+<div id="trip" class="float" role="dialog" aria-label="Itinéraire et lignes">
+  <div class="tripHead">
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-tab="route" type="button">Itinéraire</button>
+      <button class="tab" data-tab="line" type="button">Ligne</button>
     </div>
-    <button id="tripGo" class="pbtn" type="button">Chercher</button>
+    <button class="x" id="tripClose" type="button" aria-label="Fermer">✕</button>
   </div>
-  <div id="tripMsg" class="muted"></div>
-  <div id="tripSum" hidden></div>
-  <div id="tripRes"></div>
+  <div id="tabRoute" class="body">
+    <div id="tripForm">
+      <div id="fields">
+        <div class="fld" id="fromField"><span class="pin a"></span><input id="fromIn" list="places" placeholder="Choisir le départ" autocomplete="off" aria-label="Départ"></div>
+        <div id="vias"></div>
+        <div class="fld" id="toField"><span class="pin b"></span><input id="toIn" list="places" placeholder="Choisir l’arrivée" autocomplete="off" aria-label="Arrivée"></div>
+        <button id="swapBtn" type="button" aria-label="Inverser le départ et l’arrivée">⇅</button>
+      </div>
+      <button id="addVia" type="button">+ Ajouter une étape</button>
+      <select id="whenSel" aria-label="Moment du départ"><option value="now">Partir maintenant</option><option value="later">Partir le…</option></select>
+      <div id="whenBox" hidden><input id="whenD" type="date" aria-label="Date du départ"><input id="whenT" type="time" aria-label="Heure du départ"></div>
+      <button id="tripGo" class="bigBtn" type="button">Rechercher l’itinéraire</button>
+    </div>
+    <div id="tripMsg" class="muted"></div>
+    <div id="tripSum" hidden></div>
+    <div id="tripRes"></div>
+  </div>
+  <div id="tabLine" class="body" hidden>
+    <div class="fld"><span class="lineIco" aria-hidden="true">🚌</span><input id="lineIn" list="lines" placeholder="Numéro de ligne, ex. 400" autocomplete="off" aria-label="Numéro de ligne"></div>
+    <button id="lineGo" class="bigBtn" type="button">Afficher la ligne</button>
+    <div id="lineRes"></div>
+  </div>
 </div>
+<datalist id="lines"></datalist>
 <datalist id="places"></datalist>
 
 <button id="mapMode" type="button" hidden>Satellite</button>

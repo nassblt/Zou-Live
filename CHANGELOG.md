@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.0
+- Itinéraire : nouvelle mise en page type Google Maps. Départ et arrivée empilés, bouton d'inversion à droite entre les deux, « + Ajouter une étape » en bas, et chaque étape ajoutée apparaît entre le départ et l'arrivée. Boutons bleus plus grands.
+- Itinéraire : « Partir le… » remplace « Partir à… » : choix du jour dans le calendrier (limité aux dates couvertes par les horaires) et de l'heure. Un trajet affiche son jour.
+- Onglet « Ligne » : saisir un numéro de ligne affiche son tracé et ses arrêts sur la carte.
+
 ## 2.10.1
 - Itinéraire : le bouton « Réduire » est supprimé. Un clic en dehors du panneau le réduit au résumé, et le tracé reste affiché sur la carte. Un clic sur le résumé rouvre le détail.
 - Bouton « Modifier » agrandi (pleine largeur, plus lisible).
