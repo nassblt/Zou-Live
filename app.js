@@ -2,7 +2,7 @@
 // communes cliquables, mode « suivre ce bus » depuis l'arrière, panneau d'information.
 import { fleetOf } from './fleet.mjs';
 import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
-import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf } from './core.mjs';
+import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf, routeTimetable } from './core.mjs';
 import { planTimeline } from './planner.mjs';
 
 const $ = id => document.getElementById(id);
@@ -716,25 +716,47 @@ function showTab(name) {
   document.querySelectorAll('#trip .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   $('tabRoute').hidden = name !== 'route';
   $('tabLine').hidden = name !== 'line';
+  $('trip').classList.toggle('wideLine', name === 'line');
   if (name === 'line') fillLines();
 }
-// Affiche une ligne sur la carte (tracé et arrêts) à partir de son numéro
+// Heure d'un passage, au format horaire GTFS (ex. 25:10 pour une course qui passe après minuit)
+const fmtSec = sec => `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor(sec % 3600 / 60)).padStart(2, '0')}`;
+// Affiche une ligne : tracé sur la carte, puis son tableau d'horaires et d'arrêts
 function showLine(text) {
   const m = state.m, k = norm(text), res = $('lineRes');
   if (!k) { res.innerHTML = ''; return; }
   const ri = m.routes.findIndex(r => norm(r.short) === k);
-  if (ri < 0) { res.innerHTML = `<div class="muted">Ligne introuvable : « ${esc(text)} ». Choisissez un numéro dans la liste.</div>`; drawRoute(null); return; }
-  const route = m.routes[ri], trips = m.routeTrips[ri] || [];
-  const heads = new Map();
-  trips.forEach(t => { const h = t.headsign || ''; if (h) heads.set(h, (heads.get(h) || 0) + 1); });
-  const dirs = [...heads.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([h]) => h);
-  const nStops = trips.reduce((mx, t) => Math.max(mx, t.st.length), 0);
+  if (ri < 0) { res.innerHTML = `<div class="muted">Ligne introuvable : « ${esc(text)} ». Choisissez un numéro dans la liste.</div>`; drawRoute(null); state.line = null; return; }
+  state.line = { ri, date: ymdInput(ymdOf(Date.now())), dir: undefined };
   drawRoute(ri);
-  res.innerHTML = `<div class="lineHead">${badgeHtml(route)}<b>${esc(route.long)}</b></div>` +
-    (dirs.length ? `<div class="muted">Directions : ${dirs.map(esc).join(' · ')}</div>` : '') +
-    `<div class="muted">${nStops} arrêts sur le trajet le plus long</div>` +
-    `<button class="bigBtn ghost" id="lineClear" type="button">Masquer la ligne</button>`;
+  renderLine();
 }
+function renderLine() {
+  const L = state.line, res = $('lineRes');
+  if (!L) return;
+  const m = state.m, route = m.routes[L.ri], ymd = L.date.replace(/-/g, '');
+  const dirs = routeTimetable(m, L.ri, ymd);
+  const head = `<div class="lineHead">${badgeHtml(route)}<b>${esc(route.long)}</b></div>`;
+  if (!dirs.length) { res.innerHTML = head + `<div class="muted">Pas d’horaires pour cette ligne.</div>` + clearBtn(); return; }
+  const busiest = dirs.reduce((bi, d, k) => (d.courses.length > dirs[bi].courses.length ? k : bi), 0);
+  if (L.dir === undefined || !dirs.some(d => d.dir === L.dir)) L.dir = dirs[busiest].dir;
+  const cur = dirs.find(d => d.dir === L.dir);
+  const maxYmd = state.maxYmd || ymd;
+  const dateIn = `<input type="date" id="lineD" value="${L.date}" min="${ymdInput(ymdOf(Date.now()))}" max="${ymdInput(maxYmd)}" aria-label="Jour">`;
+  const opts = dirs.map(d => `<option value="${d.dir}"${d.dir === cur.dir ? ' selected' : ''}>Vers ${esc(d.label || 'terminus')} · ${d.stops.length} arrêts · ${d.courses.length} course${d.courses.length > 1 ? 's' : ''}</option>`).join('');
+  const controls = `<div class="ttCtl"><label>Jour${dateIn}</label><label>Sens de circulation<select id="linePat">${opts}</select></label></div>`;
+  let table;
+  if (!cur.courses.length) {
+    table = `<div class="muted">Aucune course dans ce sens ce jour-là. Choisissez un autre jour ou un autre sens.</div>`;
+  } else {
+    const thead = `<tr><th class="s">Arrêt</th>${cur.courses.map((c, i) => `<th title="Course ${i + 1} : ${esc(c.trip.headsign || '')}">${fmtSec(c.trip.dep[0])}</th>`).join('')}</tr>`;
+    const rows = cur.stops.map((si, j) => `<tr><th class="s"><button type="button" class="stopLink" data-si="${si}">${esc(m.stops[si].name)}</button></th>${cur.courses.map(c => (c.times[j] === null ? '<td class="none">·</td>' : `<td>${fmtSec(c.times[j])}</td>`)).join('')}</tr>`).join('');
+    table = `<div class="muted ttNote">${cur.courses.length} course${cur.courses.length > 1 ? 's' : ''} ce jour-là · horaires théoriques à chaque arrêt (· = non desservi)</div>` +
+      `<div class="tt"><table><thead>${thead}</thead><tbody>${rows}</tbody></table></div>`;
+  }
+  res.innerHTML = head + `<div class="muted">${dayLabel(midnightEpoch(ymd) + 12 * 3600e3)}</div>` + controls + table + clearBtn();
+}
+function clearBtn() { return '<button class="bigBtn ghost" id="lineClear" type="button">Masquer la ligne</button>'; }
 $('tripBtn').addEventListener('click', () => toggleTrip());
 $('tripClose').addEventListener('click', () => toggleTrip(false));
 document.querySelectorAll('#trip .tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -746,8 +768,15 @@ $('lineGo').addEventListener('click', () => showLine($('lineIn').value));
 $('lineIn').addEventListener('change', () => showLine($('lineIn').value));
 $('lineIn').addEventListener('keydown', e => { if (e.key === 'Enter') showLine($('lineIn').value); });
 $('lineRes').addEventListener('click', e => {
+  const st = e.target.closest('[data-si]');
+  if (st) return openStop(+st.dataset.si);
   if (!e.target.closest('#lineClear')) return;
-  drawRoute(null); $('lineRes').innerHTML = ''; $('lineIn').value = '';
+  drawRoute(null); $('lineRes').innerHTML = ''; $('lineIn').value = ''; state.line = null;
+});
+$('lineRes').addEventListener('change', e => {
+  if (!state.line) return;
+  if (e.target.id === 'lineD' && e.target.value) { state.line.date = e.target.value; state.line.dir = undefined; renderLine(); }
+  if (e.target.id === 'linePat') { state.line.dir = +e.target.value; renderLine(); }
 });
 $('trip').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id !== 'lineIn') runTrip(); });
 $('tripRes').addEventListener('click', e => {

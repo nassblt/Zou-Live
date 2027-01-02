@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.13.0
+- Ligne : recherche d'un numéro = tableau complet d'horaires. Un bloc par sens de circulation, avec tous les arrêts du sens dans l'ordre et une colonne par course.
+- Le tableau suit le jour choisi (calendrier) : seules les courses qui roulent ce jour-là apparaissent. « · » indique un arrêt non desservi par la course.
+- Cliquer un nom d'arrêt ouvre sa fiche.
+
 ## 2.12.0
 - Itinéraire : la recherche propose une liste de départs, du plus tôt au plus tard à partir de l'heure choisie (par exemple Carpentras → Châteauneuf-de-Gadagne à 13 h : 13 h 50, 14 h 15, 14 h 30…), avec des trajets différents (par Avignon ou par L'Isle-sur-la-Sorgue).
 - Filtres : correspondances (direct, une correspondance au maximum, toutes), « Les plus courts » (à 10 min près du plus rapide), et choix des lignes à utiliser. La liste reste toujours en ordre croissant de départ. Étiquettes « Le plus rapide » et « Moins de correspondances ».

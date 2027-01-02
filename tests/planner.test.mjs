@@ -1,7 +1,7 @@
 // Itinéraires : correspondance, attente, étapes intermédiaires, temps réel, absence de solution.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createModel, midnightEpoch, hhmm } from '../core.mjs';
+import { createModel, midnightEpoch, hhmm, routeTimetable } from '../core.mjs';
 import { planJourney, planOptions, planTimeline } from '../planner.mjs';
 
 const DAY = '20270105';                       // un mardi
@@ -126,4 +126,18 @@ test('filtre de lignes : seules les lignes autorisées sont utilisées', () => {
   const r2 = m.routes.findIndex(r => r.short === '2');   // T2 uniquement
   const opts = planTimeline(m, at(7, 50), [place(m, 0), place(m, 3)], { allowed: new Set([r2]) });
   assert.equal(opts.length, 0, 'aucun trajet A→D sans les lignes 1 et 3');
+});
+
+test('tableau d\'une ligne : un bloc par sens, arrêts fusionnés, heure à chaque arrêt', () => {
+  const m = model();
+  const r2 = m.routes.findIndex(r => r.short === '2');   // T2 (B→D) et T4 (C→D), même sens
+  const dirs = routeTimetable(m, r2, DAY);
+  assert.equal(dirs.length, 1, 'un seul sens');
+  assert.deepEqual(dirs[0].stops.slice().sort(), [1, 2, 3], 'arrêts B, C, D');
+  assert.equal(dirs[0].courses.length, 2, 'deux courses ce jour-là');
+  const t2 = dirs[0].courses.find(c => c.trip.key.endsWith('T2'));
+  const iB = dirs[0].stops.indexOf(1), iD = dirs[0].stops.indexOf(3), iC = dirs[0].stops.indexOf(2);
+  assert.equal(hhmm(midnightEpoch(DAY) + t2.times[iB] * 1000), '08:15', 'T2 passe à B à 08:15');
+  assert.equal(hhmm(midnightEpoch(DAY) + t2.times[iD] * 1000), '08:30', 'T2 arrive à D à 08:30');
+  assert.equal(t2.times[iC], null, 'T2 ne passe pas par C');
 });

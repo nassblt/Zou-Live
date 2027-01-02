@@ -108,6 +108,43 @@ export function applyRT(m, rt) {
 }
 
 // ---------- Calendrier ----------
+// Fusionne les suites d'arrêts de plusieurs courses en une seule liste ordonnée (tous les arrêts du sens)
+function unionStops(trips) {
+  const sorted = [...trips].sort((a, b) => b.st.length - a.st.length);
+  const list = sorted.length ? [...sorted[0].st] : [];
+  for (const t of sorted.slice(1)) {
+    let last = -1;
+    for (const si of t.st) {
+      const idx = list.indexOf(si);
+      if (idx >= 0) { last = idx; continue; }
+      list.splice(last + 1, 0, si);
+      last = last + 1;
+    }
+  }
+  return list;
+}
+// Tableau d'horaires d'une ligne le jour S : un bloc par sens de circulation.
+// Chaque bloc : liste d'arrêts ordonnée et courses qui roulent ce jour-là (heure à chaque arrêt, null si l'arrêt n'est pas desservi).
+export function routeTimetable(m, ri, S) {
+  const act = activeServices(m, S), byDir = new Map();
+  for (const t of m.routeTrips[ri] || []) {
+    const d = t.dir ?? 0;
+    if (!byDir.has(d)) byDir.set(d, []);
+    byDir.get(d).push(t);
+  }
+  return [...byDir.entries()].sort((x, y) => x[0] - y[0]).map(([dir, trips]) => {
+    const stops = unionStops(trips);
+    const courses = trips.filter(t => act.has(t.sv)).sort((x, y) => x.dep[0] - y.dep[0]).map(t => {
+      const at = new Map();
+      t.st.forEach((si, j) => { if (!at.has(si)) at.set(si, t.dep[j]); });
+      return { trip: t, times: stops.map(si => (at.has(si) ? at.get(si) : null)) };
+    });
+    const heads = new Map();
+    trips.forEach(t => { if (t.headsign) heads.set(t.headsign, (heads.get(t.headsign) || 0) + 1); });
+    const label = [...heads.entries()].sort((x, y) => y[1] - x[1])[0];
+    return { dir, label: label ? label[0] : '', stops, courses };
+  });
+}
 export function activeServices(m, S) {
   if (m.activeCache.has(S)) return m.activeCache.get(S);
   const set = new Set(), d = dow(S);
