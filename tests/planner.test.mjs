@@ -1,7 +1,7 @@
 // Itinéraires : correspondance, attente, étapes intermédiaires, temps réel, absence de solution.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createModel, midnightEpoch, hhmm, routeTimetable } from '../core.mjs';
+import { createModel, midnightEpoch, hhmm, routeTimetable, vehicleLatLon, gpsOffset } from '../core.mjs';
 import { planJourney, planOptions, planTimeline } from '../planner.mjs';
 
 const DAY = '20270105';                       // un mardi
@@ -140,4 +140,15 @@ test('tableau d\'une ligne : un bloc par sens, arrêts fusionnés, heure à chaq
   assert.equal(hhmm(midnightEpoch(DAY) + t2.times[iB] * 1000), '08:15', 'T2 passe à B à 08:15');
   assert.equal(hhmm(midnightEpoch(DAY) + t2.times[iD] * 1000), '08:30', 'T2 arrive à D à 08:30');
   assert.equal(t2.times[iC], null, 'T2 ne passe pas par C');
+});
+
+test('gpsOffset : écart nul quand le GPS est sur le tracé, null quand il en est loin', () => {
+  const m = model();
+  const trip = m.trips.find(t => t.key.endsWith('T1'));
+  const base = midnightEpoch(DAY), d = trip.st.map(() => 0), ts = at(8, 5);
+  const sp = vehicleLatLon(m, { trip, base, d }, ts);
+  const on = { trip, base, d, ts, lat: sp[0], lon: sp[1] };
+  const off = gpsOffset(m, on);
+  assert.ok(off && Math.abs(off[0]) < 1e-9 && Math.abs(off[1]) < 1e-9, 'écart nul sur le tracé');
+  assert.equal(gpsOffset(m, { ...on, lat: sp[0] + 0.01 }), null, 'GPS à plus de 300 m du tracé ignoré');
 });

@@ -2,7 +2,7 @@
 // communes cliquables, mode « suivre ce bus » depuis l'arrière, panneau d'information.
 import { fleetOf } from './fleet.mjs';
 import { drawTopSprite, drawLabelSprite, topSpriteSize, busSideSvg } from './busart.mjs';
-import { createModel, applyRT, computeVehicles, vehicleLatLon, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf, routeTimetable } from './core.mjs';
+import { createModel, applyRT, computeVehicles, vehicleLatLon, gpsOffset, communeDepartures, communeRoutes, communeAlerts, pointInCommune, departuresAt, hhmm, midnightEpoch, ymdOf, geomOf, routeTimetable } from './core.mjs';
 import { planTimeline } from './planner.mjs';
 
 const $ = id => document.getElementById(id);
@@ -286,6 +286,10 @@ function updateBuses() {
     let a = state.anim.get(v.key);
     if (!a) { a = { from: to, to, t0: now, cur: to, heading: 0, fresh: true, last: null, v }; state.anim.set(v.key, a); }
     else { a.from = a.cur || a.to; a.to = to; a.t0 = now; a.v = v; }
+    // Bus GPS sur son tracé : on garde l'écart avec la position théorique et on le fait glisser vers la nouvelle mesure
+    const off = gpsOffset(state.m, v);
+    if (off) { a.offFrom = a.offTo || off; a.offTo = off; a.along = true; }
+    else { a.along = false; a.offFrom = a.offTo = null; }
   }
   for (const k of state.anim.keys()) if (!seen.has(k)) { state.anim.delete(k); state.ids.delete(k); }
 }
@@ -303,10 +307,19 @@ function frame() {
     const scripted = !v.real && v.trip;
     // Position : estimée sur le tracé de la route à cet instant, ou GPS interpolé entre deux mesures
     let p = scripted ? vehicleLatLon(state.m, v, now) : null;
+    if (!p && a.along) {
+      // GPS sur le tracé : position théorique à cet instant + écart mesuré (qui glisse vers la dernière mesure)
+      const base = vehicleLatLon(state.m, v, now);
+      if (base) {
+        const f = clamp01((now - a.t0) / COMPUTE_MS);
+        const dLat = a.offFrom[0] + (a.offTo[0] - a.offFrom[0]) * f, dLon = a.offFrom[1] + (a.offTo[1] - a.offFrom[1]) * f;
+        p = [base[0] + dLat, base[1] + dLon];
+      }
+    }
     if (!p) { const f = clamp01((now - a.t0) / COMPUTE_MS); p = [a.from[0] + (a.to[0] - a.from[0]) * f, a.from[1] + (a.to[1] - a.from[1]) * f]; }
     // Cap : direction du tracé un peu plus loin, ou déplacement réel pour le GPS
     let target = null;
-    if (scripted) { const ahead = vehicleLatLon(state.m, v, now + AHEAD_MS); if (ahead && moved(p, ahead)) target = bearingDeg(p, ahead); }
+    if (scripted || (a.along && v.trip)) { const ahead = vehicleLatLon(state.m, v, now + AHEAD_MS); if (ahead && moved(p, ahead)) target = bearingDeg(p, ahead); }
     else if (a.last && moved(a.last, p)) target = bearingDeg(a.last, p);
     if (target !== null) { a.heading = a.fresh ? target : turnTo(a.heading, target, 0.3); a.fresh = false; }
     a.last = p; a.cur = p;

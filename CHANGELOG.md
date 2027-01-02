@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.15.0
+- Bus en direct : un bus suivi par GPS avance maintenant le long de son tracé entre deux mesures, au lieu de rester figé puis de sauter. L'écart mesuré avec la position GPS est conservé et se recale en douceur à chaque nouvelle mesure.
+- Une position GPS reste utilisée pendant 12 minutes (au lieu de 6), ce qui évite que les bus changent de mode à chaque cycle de mise à jour toutes les 10 minutes.
+
 ## 2.14.0
 - Ligne : cliquer le nom d'un arrêt du tableau centre la carte sur cet arrêt (repère bleu, zoom 16). Le volet se réduit pendant ce temps à un résumé « Rouvrir le tableau ». Un clic sur le résumé rouvre le tableau complet.
 - Tableau d'horaires : les arrêts sont regroupés par ville (une ligne de titre par commune traversée, dans l'ordre de passage du bus).

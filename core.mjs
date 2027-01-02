@@ -2,7 +2,7 @@
 // Aucune dépendance au DOM. Les données viennent de data/network.json, data/communes.geojson et data/rt.json.
 
 export const TZ = 'Europe/Paris';
-export const RT_MAX_AGE = 6 * 60 * 1000;   // une position GPS vieille de plus de 6 min n'est plus affichée
+export const RT_MAX_AGE = 12 * 60 * 1000;  // une position GPS vieille de plus de 12 min n'est plus utilisée (deux cycles de mise à jour)
 const pad = n => String(n).padStart(2, '0');
 
 // ---------- Temps (Europe/Paris, heure d'été comprise) ----------
@@ -249,6 +249,16 @@ function vehiclePoint(m, trip, pos) {
 }
 
 // Position estimée d'un véhicule à nowMs, sur le tracé de la route (null hors service)
+// Écart entre une position GPS et la position théorique de sa course à l'instant de la mesure.
+// Renvoie null si le bus n'est pas sur le tracé de sa course (écart > ~330 m) ou si l'information manque.
+export function gpsOffset(m, v) {
+  if (!v.trip || !v.d || v.base == null || v.ts == null || v.lat == null) return null;
+  const sp = vehicleLatLon(m, v, v.ts);
+  if (!sp) return null;
+  const off = [v.lat - sp[0], v.lon - sp[1]];
+  const dist = Math.hypot(off[0], off[1] * Math.cos(v.lat * Math.PI / 180));
+  return dist < 0.003 ? off : null;
+}
 export function vehicleLatLon(m, v, nowMs) {
   if (!v.trip) return null;
   const pos = tripPosition(m, v.trip, v.base, nowMs, v.d);
@@ -272,7 +282,7 @@ export function computeVehicles(m, nowMs) {
       const rv = m.rt.vehicles.get(trip.key);
       if (rv && nowMs - rv.ts < RT_MAX_AGE) {
         used.add(trip.key);
-        out.push({ key: 'rt:' + trip.key, routeIdx: trip.r, lat: rv.lat, lon: rv.lon, real: true, delay: rt.d[idx], trip, S, base, d: rt.d, nextIdx });
+        out.push({ key: 'rt:' + trip.key, routeIdx: trip.r, lat: rv.lat, lon: rv.lon, ts: rv.ts, real: true, delay: rt.d[idx], trip, S, base, d: rt.d, nextIdx });
         continue;
       }
       if (!pos) continue;
